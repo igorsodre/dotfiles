@@ -249,6 +249,80 @@ doupgrade() {
   fi
 }
 
+invert_horizontal_video() {
+    local input="$1"
+    local filename extension basename output
+
+    # Check dependencies
+    for cmd in ffmpeg ffprobe; do
+        if ! command -v "$cmd" &>/dev/null; then
+            printf 'Error: %s is not installed.\n' "$cmd" >&2
+            return 1
+        fi
+    done
+
+    # Validate arguments
+    if [[ $# -ne 1 || -z "$input" ]]; then
+        echo "Usage: invert_horizontal_video <video_file>" >&2
+        return 1
+    fi
+
+    # Validate input file
+    if [[ ! -f "$input" || ! -r "$input" ]]; then
+        printf 'Error: File not found or unreadable: %s\n' "$input" >&2
+        return 1
+    fi
+
+    # Verify that FFmpeg recognizes a video stream
+    if ! ffprobe -v error \
+        -select_streams v:0 \
+        -show_entries stream=codec_type \
+        -of csv=p=0 -- "$input" 2>/dev/null |
+        grep -qx 'video'; then
+        printf 'Error: Not a supported video file: %s\n' "$input" >&2
+        return 1
+    fi
+
+    # Generate output filename
+    filename="${input##*/}"
+    extension="${filename##*.}"
+
+    if [[ "$filename" == *.* && "$filename" != .* ]]; then
+        basename="${input%.*}"
+        output="${basename}_corrected.${extension}"
+    else
+        output="${input}_corrected.mp4"
+    fi
+
+    # Prevent overwriting existing files
+    if [[ -e "$output" ]]; then
+        printf 'Error: Output already exists: %s\n' "$output" >&2
+        return 1
+    fi
+
+    printf 'Input:  %s\n' "$input"
+    printf 'Output: %s\n' "$output"
+
+    # Flip video horizontally
+    ffmpeg -hide_banner -nostdin -n \
+        -i "$input" \
+        -map 0:v:0 -map 0:a? \
+        -vf "hflip" \
+        -c:v libx264 \
+        -preset veryfast \
+        -crf 18 \
+        -pix_fmt yuv420p \
+        -c:a copy \
+        "$output"
+}
+
 # Docker
 alias docker-ps='docker ps --format "table {{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Ports}}"'
 alias docker-stop='docker stop $(docker ps -a -q)'
+
+# opencode
+export PATH=/home/sodre/.opencode/bin:$PATH
+
+# >>> Codex installer >>>
+export PATH="/home/sodre/.local/bin:$PATH"
+# <<< Codex installer <<<
