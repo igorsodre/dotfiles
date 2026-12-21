@@ -162,6 +162,42 @@ async function runChecks(cdp) {
 	const visibleAfter = await partsVisible(cdp);
 	record(`${MOD}+; ${MOD}+h hides the side bar and the panel`, visibleBefore.sidebar && visibleBefore.panel && !visibleAfter.sidebar && !visibleAfter.panel, { visibleBefore, visibleAfter });
 
+	await helper('showServices');
+	await evaluate(cdp, `(() => {
+		const bar = [...document.querySelectorAll('.part.panel .monaco-progress-container')];
+		window.barTime = 0;
+		let since;
+		new MutationObserver(() => {
+			const active = bar.some((element) => element.classList.contains('active'));
+			if (active && since === undefined) since = performance.now();
+			if (!active && since !== undefined) {
+				window.barTime = Math.max(window.barTime, performance.now() - since);
+				since = undefined;
+			}
+		}).observe(document.querySelector('.part.panel'), { subtree: true, attributes: true, attributeFilter: ['class'] });
+	})()`);
+	await helper('refreshServices');
+	await sleep(1000);
+	const barTime = await evaluate(cdp, 'window.barTime');
+	// VS Code shows the bar for a few milliseconds of its own when the list is redrawn.
+	record('the Services view shows its progress bar while it reads the folders', barTime >= 40, barTime);
+
+	const REPLACE_KEY = IS_MAC ? 'meta+alt+f' : 'ctrl+h';
+	for (const mode of ['normal', 'insert', 'visual']) {
+		for (const [key, part] of [[`${MOD}+f`, 'find'], [REPLACE_KEY, 'replace'], [`${MOD}+shift+f`, 'findInFiles'], [`${MOD}+shift+h`, 'replaceInFiles']]) {
+			await helper('resetSample', { line: 1 });
+			await helper('closeSearch');
+			if (mode !== 'normal') await press(cdp, mode === 'insert' ? 'i' : 'v');
+			const inMode = Boolean(await waitState((current) => current.mode === mode));
+			const before = await searchShown(cdp);
+			await press(cdp, key);
+			await sleep(500);
+			const after = await searchShown(cdp);
+			record(`${key} opens ${part} in ${mode} mode`, inMode && before !== part && after === part, { inMode, before, after });
+		}
+	}
+	await helper('closeSearch');
+
 	await helper('startDebugPaused');
 	const pausedState = readState();
 	await press(cdp, 'F6');
@@ -247,6 +283,22 @@ async function runChecks(cdp) {
 	await cdp.send('Input.insertText', { text: 'à' });
 	state = await waitState((current) => current.selection && current.selection[0] === 0);
 	record('a dead-key composed à jumps to mark a (composition emulated)', Boolean(state), readState().selection);
+}
+
+async function evaluate(cdp, expression) {
+	const response = await cdp.send('Runtime.evaluate', { returnByValue: true, expression });
+	return response.result.result.value;
+}
+
+// Which search box has the focus.
+function searchShown(cdp) {
+	return evaluate(cdp, `(() => {
+		const shown = (selector) => [...document.querySelectorAll(selector)].some((el) => el.offsetWidth > 0 && el.offsetHeight > 0);
+		const focus = document.activeElement;
+		if (focus?.closest('.find-widget.visible')) return shown('.find-widget.replaceToggled .replace-part') ? 'replace' : 'find';
+		if (focus?.closest('.search-view')) return shown('.search-view .replace-container') ? 'replaceInFiles' : 'findInFiles';
+		return 'none';
+	})()`);
 }
 
 async function partsVisible(cdp) {

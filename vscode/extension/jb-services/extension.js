@@ -10,6 +10,7 @@ const { VITE_CONFIG_FILES } = require('./lib/viteConfig');
 
 const STORAGE_KEY = 'jbServices.groups';
 const STOP_TIMEOUT_MS = 10000;
+const PROGRESS_START_MS = 50;
 const WATCHED_FILES = ['package.json', 'pnpm-workspace.yaml', 'launch.json', ...VITE_CONFIG_FILES];
 
 function createState(context) {
@@ -147,6 +148,16 @@ function refresh(state) {
 	entries.forEach((entry) => logNewErrors(state, entry));
 	state.folders = entries;
 	showChange(state);
+}
+
+// Shows the progress bar of the Services view. Reading the folders blocks this process, so VS Code gets a turn first to draw it.
+function refreshWithProgress(state) {
+	state.loading = vscode.window.withProgress({ location: { viewId: 'jbServices.tree' } }, async () => {
+		await new Promise((resolve) => setTimeout(resolve, PROGRESS_START_MS));
+		refresh(state);
+		state.loaded = true;
+	});
+	return state.loading;
 }
 
 function allItems(state) {
@@ -420,6 +431,7 @@ function pickerIcon(state, item) {
 }
 
 async function pickItem(state, placeHolder, filter, emptyMessage) {
+	await state.loading;
 	const items = allItems(state).filter(filter || (() => true));
 	if (!items.length) {
 		vscode.window.showInformationMessage(allItems(state).length ? emptyMessage : 'Services has no scripts or launch configurations here.');
@@ -445,6 +457,7 @@ function validateGroupName(entry, value) {
 }
 
 async function newGroupFlow(state) {
+	await state.loading;
 	const folder = state.folders.length === 1 ? state.folders[0].folder : await vscode.window.showWorkspaceFolderPick();
 	if (!folder) return;
 	const entry = folderEntryOf(state, folder);
@@ -480,13 +493,19 @@ function keyOfSession(state, session) {
 	return serviceKey(folder, folderEntry ? folderEntry.scripts : [], session.name, session.configuration);
 }
 
+// The key of a session needs the scripts of its folder, so an early session waits for the first load.
+function onceLoaded(state, action) {
+	if (state.loaded) action();
+	else state.firstLoad.then(action);
+}
+
 function trackSessions(state, context) {
 	context.subscriptions.push(
 		vscode.debug.onDidStartDebugSession((session) => {
 			if (session.parentSession) return;
-			state.lifecycle.sessionStarted(keyOfSession(state, session), session, Boolean(session.configuration && session.configuration.noDebug));
+			onceLoaded(state, () => state.lifecycle.sessionStarted(keyOfSession(state, session), session, Boolean(session.configuration && session.configuration.noDebug)));
 		}),
-		vscode.debug.onDidTerminateDebugSession((session) => state.lifecycle.sessionEnded(session))
+		vscode.debug.onDidTerminateDebugSession((session) => onceLoaded(state, () => state.lifecycle.sessionEnded(session)))
 	);
 }
 
@@ -515,7 +534,7 @@ function registerCommands(state, context) {
 		};
 	}
 	const commands = {
-		'jbServices.refresh': () => refresh(state),
+		'jbServices.refresh': () => refreshWithProgress(state),
 		'jbServices.debug': withItem((item) => startItem(state, item, false), 'Debug a service', canStart, 'Every service is already running or starting.'),
 		'jbServices.run': withItem((item) => startItem(state, item, true), 'Run a service without debugging', canStart, 'Every service is already running or starting.'),
 		'jbServices.stop': withItem((item) => stopItem(state, item), 'Stop a service', canStop, 'No service is running.'),
@@ -567,7 +586,7 @@ function activate(context) {
 	trackSessions(state, context);
 	registerCommands(state, context);
 	watchFiles(state, context);
-	refresh(state);
+	state.firstLoad = refreshWithProgress(state);
 
 	return {
 		refresh: () => refresh(state),

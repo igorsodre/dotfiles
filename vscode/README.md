@@ -145,6 +145,8 @@ JetBrains' "VSCode" keymap, so VS Code already has the base. Only its overrides 
 | Resume (debugger) | F6 | F6 | Only while paused. VS Code's F6 = Pause is removed, as in the Sodré keymap |
 | Add cursor above/below | Ctrl+Shift+Up/Down | Cmd+Shift+Up/Down | On macOS this replaces "select to the start/end of the file"; Option+Cmd+Up/Down also adds a cursor |
 | Next/previous tab | Ctrl+PageDown/PageUp | Cmd+Option+Right/Left, or Cmd+Shift+]/[ | VS Code default, same keys as JetBrains' "VSCode OSX" keymap |
+| Find / replace in the file | Ctrl+F / Ctrl+H | Cmd+F / Cmd+Option+F | VS Code default, in normal, insert and visual mode. On macOS, Cmd+H hides the app |
+| Find / replace in all files | Ctrl+Shift+F / Ctrl+Shift+H | Cmd+Shift+F / Cmd+Shift+H | VS Code default |
 | Format | Shift+Alt+F | Shift+Option+F | |
 | ESLint fix | Shift+Alt+D | Shift+Option+D | |
 
@@ -190,8 +192,7 @@ VS Code runs a real Neovim with the config in `../nvim`. The same config runs in
   JavaScript and TypeScript use the syntax parsers that `install.sh` builds; without them, and in
   Go, a simpler scan of the file finds the literals. Elsewhere they are Vim's own and work within
   one line. On a keyboard where the backtick is a dead key, such as ABNT2, press the backtick and
-  then Space. Pressing the backtick twice can leave Vim waiting for a mark name. After a one-line
-  ``di` ``, `.` does not reach a literal that spans lines.
+  then Space. Pressing the backtick twice can leave Vim waiting for a mark name.
 - **Previous and next function**: Ctrl+1 and Ctrl+2 (Cmd+1 and Cmd+2 on the Mac), in normal, visual
   and insert mode. They work in the same languages as `vaf`. They stop at functions, methods,
   getters, and constants or properties that hold a function, also inside a call such as `memo(...)`
@@ -228,7 +229,8 @@ services are running; click it for a quick list.
   levels), `?`, `[abc]`, `{a,b}` and `!` exclusions; an entry that expands to more than 1000 patterns
   is cut off with an error. It also lists your `launch.json` configurations and compounds, but not
   configurations in a `.code-workspace` file or in user settings. Two packages with the same name are shown as `name (folder)`. If a folder's
-  packages or `launch.json` cannot be read, the panel shows the error at the top.
+  packages or `launch.json` cannot be read, the panel shows the error at the top. A progress bar shows
+  after Refresh, and while the services first load if the panel is open.
 - A stopped script or configuration has Debug and Run buttons; a stopped group has Debug. A
   running item has Stop and Restart, and a partly running group has all three.
   An item that is still starting has Stop. Restart keeps the mode it was started in.
@@ -309,7 +311,7 @@ has run on Linux so far.
   that every default Escape shortcut has a Caps Lock twin, and that the ripgrep path in the repo
   `settings.json` exists.
 - Keystroke suite (`test/keys`): starts VS Code with a DevTools port and sends real key events
-  for Duplicate line, Join lines, Add cursor below, Back, tab switching, Hide all (side bar and
+  for Find and Replace (file and all files, in normal, insert and visual mode), Duplicate line, Join lines, Add cursor below, Back, tab switching, Hide all (side bar and
   panel), Resume, the Ctrl+W cases, and Caps Lock leaving insert mode. It does not press Format, ESLint fix or Add cursor above.
   The ABNT2 dead key is emulated, so try it by hand once.
 - `install.sh` in a temporary home, with fake `code`, `sudo`, `bob`, `pacman` and `brew` commands

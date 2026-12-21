@@ -24,8 +24,18 @@ local TEST_MODIFIERS = { describe = true, only = true, skip = true, each = true,
 -- Calls that take a function but return something else.
 local VALUE_CALLS = {
     setTimeout = true, setInterval = true, setImmediate = true, requestAnimationFrame = true, effect = true, computed = true,
+    renderHook = true, createContext = true, onSnapshot = true, onValue = true, onAuthStateChanged = true,
+    onChildAdded = true, onIdTokenChanged = true,
+}
+-- Calls that return a value, or a function when their first argument is a function: map(users, fn) and map(fn).
+local DATA_CALLS = {
     map = true, filter = true, find = true, reduce = true, keyBy = true, groupBy = true, sortBy = true, sumBy = true,
-    renderHook = true, createContext = true,
+    uniqBy = true, orderBy = true, countBy = true, partition = true, minBy = true, maxBy = true, meanBy = true,
+    differenceBy = true, intersectionBy = true, unionBy = true, mapValues = true, mapKeys = true, pickBy = true, omitBy = true,
+    flatMap = true, some = true, every = true, findIndex = true, findLast = true, reject = true, times = true,
+    takeWhile = true, dropWhile = true, takeRightWhile = true, dropRightWhile = true, findKey = true, findLastIndex = true,
+    zipWith = true, uniqWith = true, unionWith = true, differenceWith = true, intersectionWith = true, invokeMap = true,
+    xorBy = true, sortedUniqBy = true, forEach = true, chain = true, produce = true,
 }
 -- Methods that return a function, unlike items.map(...).
 local WRAPPER_METHODS = {
@@ -312,9 +322,13 @@ local function is_type_alias(chars, value)
     return table.concat(text):find("%f[%w_$]type [%w_$\128-\255]") ~= nil
 end
 
+local function header_chars(bufnr, symbol)
+    return (code_chars(bufnr, symbol, math.min(symbol.finish, symbol.start + MAX_HEADER_LINES)))
+end
+
 -- Only the value is read, so a "=>" in a type annotation does not count.
-function M.looks_like_function(bufnr, symbol, in_object)
-    local chars = code_chars(bufnr, symbol, math.min(symbol.finish, symbol.start + MAX_HEADER_LINES))
+function M.looks_like_function(bufnr, symbol, in_object, chars)
+    chars = chars or header_chars(bufnr, symbol)
     local value = in_object and property_separator(chars) or initializer(chars)
     if not value or is_type_alias(chars, value) then
         return false
@@ -704,6 +718,9 @@ local function is_function_value(chars, index)
             break
         end
     end
+    if DATA_CALLS[word] and calls[1] and (#calls > 1 or not is_function_value(chars, calls[1] + 1)) then
+        return false
+    end
     if VALUE_CALLS[word] or (word:match("^use%u") and not word:match("Callback$") and not word:match("Event$")) or (dotted and not WRAPPER_METHODS[word]) then
         return false
     end
@@ -724,6 +741,41 @@ function has_function_argument(chars, open)
     return false
 end
 
+-- Whether the first lines of a long value cannot tell: "(...)()" and "a.b(...).c(...)" depend on how they end.
+local function needs_whole_value(chars, index)
+    local word, next = word_from(chars, index)
+    if word == "async" then
+        index = next
+    end
+    if chars[index] and chars[index][1] == "<" then
+        index = after_pair(chars, index)
+    end
+    if not chars[index] then
+        return true
+    end
+    if chars[index][1] == "(" then
+        return not is_arrow(chars, after_pair(chars, index))
+    end
+    word, next = word_from(chars, index)
+    return word ~= "" and word ~= "function" and not is_arrow(chars, next)
+end
+
+-- A lone ")" in JSX text makes a call seem to end too early.
+local function has_paired_parens(chars)
+    local depth = 0
+    for _, entry in ipairs(chars) do
+        depth = depth + (entry[1] == "(" and 1 or entry[1] == ")" and -1 or 0)
+    end
+    return depth == 0
+end
+
+local function holds_function(bufnr, symbol, in_object, chars)
+    local value = function_value(chars, symbol, after_decorators(chars), in_object)
+    return value ~= nil
+        and is_function_value(chars, value + 1)
+        and M.looks_like_function(bufnr, symbol, in_object and PROPERTY_KINDS[symbol.kind], chars)
+end
+
 local function is_stop(bufnr, symbol, in_object)
     if is_untitled_callback(bufnr, symbol) then
         return false
@@ -732,15 +784,23 @@ local function is_stop(bufnr, symbol, in_object)
     if (symbol.name or ""):match("^%([gs]et%) ") then
         return true
     end
-    if not matches(bufnr, symbol, "function", in_object) then
+    if not VARIABLE_KINDS[symbol.kind] then
+        return matches(bufnr, symbol, "function", in_object)
+    end
+    if not is_language(bufnr, JS_TS) then
         return false
     end
-    if not VARIABLE_KINDS[symbol.kind] then
-        return true
+    local chars = header_chars(bufnr, symbol)
+    local from_header = holds_function(bufnr, symbol, in_object, chars)
+    if symbol.finish <= symbol.start + MAX_HEADER_LINES then
+        return from_header
     end
-    local chars = code_chars(bufnr, symbol, math.min(symbol.finish, symbol.start + MAX_HEADER_LINES))
     local value = function_value(chars, symbol, after_decorators(chars), in_object)
-    return value ~= nil and is_function_value(chars, value + 1)
+    if value and not needs_whole_value(chars, value + 1) then
+        return from_header
+    end
+    chars = code_chars(bufnr, symbol, symbol.finish)
+    return holds_function(bufnr, symbol, in_object, chars) or (from_header and not has_paired_parens(chars))
 end
 
 local function collect_functions(bufnr, symbols, in_object, found)
@@ -813,15 +873,22 @@ function M.parse_template(bufnr, line, col)
     return true, { first_line, first_col + 1, last_line, last_col }
 end
 
+-- The last whole-file scan, because one key press can look up several positions.
+local scanned = {}
+
 -- Returns the innermost template literal around a 0-based line and 1-based column, counting its backticks.
 function M.find_template(bufnr, line, col)
     local parsed, found = M.parse_template(bufnr, line, col)
     if parsed then
         return found
     end
-    local _, templates = code_chars(bufnr, { start = 0, finish = math.huge }, vim.api.nvim_buf_line_count(bufnr))
+    local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+    if scanned.bufnr ~= bufnr or scanned.tick ~= tick or scanned.filetype ~= vim.bo[bufnr].filetype then
+        local _, templates = code_chars(bufnr, { start = 0, finish = math.huge }, vim.api.nvim_buf_line_count(bufnr))
+        scanned = { bufnr = bufnr, tick = tick, filetype = vim.bo[bufnr].filetype, templates = templates }
+    end
     -- An inner literal ends before the one around it, so the first match is the innermost.
-    for _, template in ipairs(templates) do
+    for _, template in ipairs(scanned.templates) do
         local after_start = line > template[1] or (line == template[1] and col >= template[2])
         local before_end = line < template[3] or (line == template[3] and col <= template[4])
         if after_start and before_end then
@@ -855,17 +922,107 @@ local function is_empty(template)
     return template[1] == template[3] and template[2] + 1 == template[4]
 end
 
+-- The backticks that Vim's own text object takes on the cursor line, as in "`foo` in a comment".
+local plain_pair
+function plain_pair(with_escaped)
+    local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+    local text = vim.api.nvim_get_current_line()
+    local ticks, escaped = {}, false
+    for index = 1, #text do
+        local char = text:sub(index, index)
+        if char == "`" and (with_escaped or not escaped) then
+            table.insert(ticks, index)
+        end
+        escaped = char == "\\" and not escaped
+    end
+    local first = 1
+    for index, tick in ipairs(ticks) do
+        if tick == col + 1 then
+            first = index % 2 == 1 and index or index - 1
+        elseif tick <= col then
+            first = index
+        end
+    end
+    if ticks[first + 1] then
+        return { row - 1, ticks[first], row - 1, ticks[first + 1] }
+    end
+    return not with_escaped and plain_pair(true) or nil
+end
+
+local function find_backticks()
+    local template = template_at_cursor()
+    if template then
+        return template
+    end
+    local pair = plain_pair()
+    if pair then
+        local col = vim.api.nvim_win_get_cursor(0)[2] + 1
+        local is_text = not M.find_template(0, pair[1], pair[2]) and not M.find_template(0, pair[3], pair[4])
+        if not is_language(0, TEMPLATES) or (is_text and pair[2] <= col and col <= pair[4]) then
+            return pair
+        end
+    end
+    return next_template_on_line() or pair
+end
+
+-- Vim's own a` takes the white space after the literal, or else before it.
+local function with_space(template)
+    local text = vim.api.nvim_buf_get_lines(0, template[1], template[1] + 1, false)[1]
+    local after = #text:match("^[ \t]*", template[4] + 1)
+    local before = after == 0 and #text:sub(1, template[2] - 1):match("[ \t]*$") or 0
+    return { template[1], template[2] - before, template[3], template[4] + after }
+end
+
+-- Puts the registers back when insert mode starts, after "c" has stored the text it removed.
+local function keep_registers()
+    local unnamed = vim.fn.getreginfo('"').points_to
+    local saved = {}
+    -- setreg() on an uppercase name appends.
+    for _, name in ipairs({ vim.v.register:lower(), "-", unnamed }) do
+        if name ~= '"' and name ~= "_" then
+            saved[name] = vim.fn.getreginfo(name)
+        end
+    end
+    local group = vim.api.nvim_create_augroup("sodre_keep_registers", { clear = true })
+    -- "c" starts insert mode before this runs; an interrupted one never does.
+    vim.schedule(function()
+        vim.api.nvim_clear_autocmds({ group = group })
+    end)
+    vim.api.nvim_create_autocmd("InsertEnter", {
+        group = group,
+        once = true,
+        callback = function()
+            for name, info in pairs(saved) do
+                info.isunnamed = name == unnamed
+                vim.fn.setreg(name, info.regcontents and info or "")
+            end
+        end,
+    })
+end
+
+-- Whether the operator is gr, which replaces text with a register.
+local function is_replace(operator)
+    -- The built-in gc stores a Lua function in this option.
+    return operator == "g@" and tostring(vim.o.operatorfunc):find("ReplaceWithRegister", 1, true) ~= nil
+end
+
 -- "." runs this again, so it must look for the literal itself.
 function M.select_template(inner)
     local operator = vim.fn.mode(true):match("^no") and vim.v.operator
-    local template = template_at_cursor() or next_template_on_line()
-    if template and inner and is_empty(template) and operator == "c" then
-        -- An operator needs text to work on, so "c" gets a space to replace.
+    local template = find_backticks()
+    if template and inner and is_empty(template) and (operator == "c" or is_replace(operator)) then
+        -- An operator needs text to work on, so these get a space to replace.
         vim.api.nvim_buf_set_text(0, template[3], template[4] - 1, template[3], template[4] - 1, { " " })
         template[4] = template[4] + 1
+        if operator == "c" then
+            keep_registers()
+        end
     elseif not template or (inner and is_empty(template)) then
         report_nothing_found(template and "Nothing between the backticks" or "No backticks around the cursor")
         return
+    end
+    if not inner and template[1] == template[3] then
+        template = with_space(template)
     end
     local first_line, first_col, last_line, last_col = unpack(template)
     if inner then
@@ -886,12 +1043,27 @@ function M.select_template(inner)
     vim.api.nvim_win_set_cursor(0, { last_line + 1, last_col - 1 })
 end
 
--- Returns the keys to run: Vim's own text object, unless the literal spans lines or shares its line with other backticks.
+-- Returns the keys to run. After an operator without a count or "v" that is select_template, so that "." finds any literal.
+-- In visual mode it is Vim's own text object, unless the literal spans lines or shares its line with other backticks.
 function M.template_keys(keys)
-    local _, on_line = vim.api.nvim_get_current_line():gsub("`", "")
-    local template = is_language(vim.api.nvim_get_current_buf(), TEMPLATES) and template_at_cursor()
-    if not template or (template[1] == template[3] and on_line == 2) then
+    if not is_language(vim.api.nvim_get_current_buf(), TEMPLATES) then
         return keys
+    end
+    local mode = vim.fn.mode(true)
+    local is_plain_operator = mode == "no" and vim.v.count < 2
+    local _, on_line = vim.api.nvim_get_current_line():gsub("`", "")
+    if is_plain_operator and vim.v.operator == "g@" and not is_replace("g@") and keys == "i`" and on_line == 2 then
+        local template = find_backticks()
+        -- An operator such as surround can act on the empty place between the backticks.
+        if template and is_empty(template) then
+            return keys
+        end
+    end
+    if not is_plain_operator then
+        local template = template_at_cursor()
+        if not template or (template[1] == template[3] and on_line == 2) then
+            return keys
+        end
     end
     return ("<Cmd>lua require('sodre.textobjects').select_template(%s)<CR>"):format(keys == "i`")
 end

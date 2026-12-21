@@ -613,6 +613,10 @@ for _, how in ipairs(has_parser and { " (parser)", " (no parser)" } or { " (no p
         { "ya` on one line is Vim's own, with the space", "typescript", { "const a = `b c`;" }, { 1, 12 }, "ya`", " `b c`" },
         { "yi` before a literal on the line finds it, as in Vim", "typescript", { "const a = `b c`;" }, { 1, 0 }, "yi`", "b c" },
         { "yi` skips backticks in comments, strings and regexes", "typescript", { "// don't `x", "const r = /`/; const s = '`' + `a", "b`;" }, { 3, 0 }, "yi`", "a\nb" },
+        { "yi` works in a comment with one escaped backtick", "typescript", { "// a \\`b` c" }, { 1, 7 }, "yi`", "b" },
+        { "yi` works in a comment", "typescript", { "f(); // use `foo bar` or `baz`" }, { 1, 27 }, "yi`", "baz" },
+        { "yi` works in a string next to a literal", "typescript", { "f('`foo`', `bar`);" }, { 1, 5 }, "yi`", "foo" },
+        { "ya` takes the space after the literal first", "typescript", { "g = `b c`  + 1;" }, { 1, 6 }, "ya`", "`b c`  " },
         { "yi` works in a Go raw string", "go", { "var s = `a", "b`" }, { 2, 0 }, "yi`", "a\nb" },
         { "yi` works after a Go raw string that ends in a backslash", "go", { "var s = f(`\\`)", "var q = g(`a", "b`)" }, { 3, 0 }, "yi`", "a\nb" },
         { "yi` skips a backtick after a slash in a regex class", "typescript", { "const r = /[^/`]/;", "const t = `a", "b`;" }, { 3, 0 }, "yi`", "a\nb" },
@@ -648,6 +652,8 @@ for _, case in ipairs({ { "ci`X", shared, "const c = `foo ${x ? `bar` : `X`} z`;
 end
 for _, case in ipairs({
     { "over lines", { "const a = sql`", "  one", "`;", "const keep = 1;", "const b = sql`", "  two", "`;" }, { 2, 3 }, { 4, 3 }, "const a = sql``;|const keep = 1;|const b = sql``;" },
+    { "from one line to several", { "const a = `one`;", "const b = `two", "three`;" }, { 1, 12 }, { 3, 1 }, "const a = ``;|const b = ``;" },
+    { "from code to a comment", { "const a = `one`;", "// use `two` here" }, { 1, 12 }, { 2, 9 }, "const a = ``;|// use `` here" },
     { "on one line", { "const a = `one`; f(`a`, `b`, `ccc`);" }, { 1, 20 }, { 1, 28 }, "const a = `one`; f(``, `b`, ``);" },
 }) do
     scratch_buffer("typescript", case[2])
@@ -723,6 +729,15 @@ for text, expected in pairs({
     ["const a = useCallback(() => {}, []);"] = true,
     ["const a = async (x: number): Promise<void> => {};"] = true,
     ["const a = wrap<(x: X) => void>((x) => {});"] = true,
+    ["const a = uniqBy(users, (u) => u.id);"] = false,
+    ["const a = orderBy(users, (u) => u.id);"] = false,
+    ["const a = onSnapshot(q, (s) => {});"] = false,
+    ["const a = produce(state, (d) => {});"] = false,
+    ["const a = zipWith(a, b, (x, y) => x + y);"] = false,
+    ["const a = produce((d) => {});"] = true,
+    ["const a = groupBy((u) => u.id)(users);"] = false,
+    ["const a = flatMap((x) => x.items);"] = true,
+    ["const a = <p onClick={() => {}} />;"] = false,
     ["const a = _.debounce((q) => {}, 300);"] = true,
     ["const a = procedure.input(z.string()).query(({ input }) => input);"] = true,
     ["const a = create<State>()((set) => ({}));"] = true,
@@ -737,6 +752,27 @@ for text, expected in pairs({
     local one = scratch_buffer("typescript", { "", text })
     local stop = textobjects.find_jump(one, { { name = "a", kind = "Constant", start = 1, start_col = 6, finish = 1, finish_col = #text - 1, name_line = 1, name_col = 6, children = {} } }, 0, 1, 1)
     check((expected and "a stop: " or "not a stop: ") .. text, (stop ~= nil) == expected)
+    vim.cmd("bwipeout!")
+end
+local long = ("    step();\n"):rep(40)
+for text, expected in pairs({
+    ["const a = (async () => {\n" .. long .. "})();"] = false,
+    ["const a = pick((x) => {\n" .. long .. "}).id;"] = false,
+    ["const a = load(async () => {\n" .. long .. "}).catch((e) => { log(e); });"] = false,
+    ["const a = procedure.input(z.object({\n" .. long:gsub("step%(%);", "f: z.string(),") .. "})).mutation(async () => {});"] = true,
+    ["const a = memo((props) => {\n" .. long .. "});"] = true,
+    ["const a = memo((props) => {\n" .. long .. "return <li>1). First</li>;\n});"] = true,
+    ["const a = async ({\n" .. long:gsub("step%(%);", "p,") .. "}) => {};"] = true,
+    ["const a = <T,>({\n" .. long:gsub("step%(%);", "p,") .. "}: P<T>) => {};"] = true,
+    ["const a: Foo<{\n" .. long:gsub("step%(%);", "p: string;") .. "}> = (x) => {};"] = true,
+    ["const a = async (x) => {\n" .. long .. "};"] = true,
+    ["const a = (x) => {\n" .. long .. "};"] = true,
+    ["const a = {\n" .. long:gsub("step%(%);", "f: () => 1,") .. "};"] = false,
+}) do
+    local lines = vim.split("\n" .. text, "\n")
+    local one = scratch_buffer("typescript", lines)
+    local stop = textobjects.find_jump(one, { { name = "a", kind = "Constant", start = 1, start_col = 6, finish = #lines - 1, finish_col = #lines[#lines] - 1, name_line = 1, name_col = 6, children = {} } }, 0, 1, 1)
+    check((expected and "a stop with a long value: " or "not a stop with a long value: ") .. lines[2] .. " ... " .. lines[#lines], (stop ~= nil) == expected)
     vim.cmd("bwipeout!")
 end
 local blocks = { named("context.items.forEach() callback", "Function", 13, 0), named("test.describe() callback", "Function", 14, 0) }
@@ -798,6 +834,80 @@ local function type_keys(lines, cursor, keys, moves)
     vim.fn.jobstop(channel)
     return mode .. " " .. result, messages
 end
+scratch_buffer("typescript", { "keep this", "const a = ``;", "const b = ``;", "const c = ``;" })
+vim.api.nvim_feedkeys("yiwwyiw", "tx", false)
+vim.api.nvim_win_set_cursor(0, { 2, 11 })
+vim.api.nvim_feedkeys("ci`X\27", "tx", false)
+vim.api.nvim_win_set_cursor(0, { 3, 11 })
+vim.api.nvim_feedkeys(".", "tx", false)
+local kept = vim.fn.getreg('"')
+vim.fn.setreg("q", "old")
+vim.api.nvim_win_set_cursor(0, { 4, 11 })
+vim.api.nvim_feedkeys('"qci`Y\27', "tx", false)
+vim.api.nvim_win_set_cursor(0, { 4, 11 })
+vim.api.nvim_feedkeys('di`"Qci`Y\27', "tx", false)
+vim.fn.setreg("-", "small")
+vim.fn.setreg('"', "this")
+vim.api.nvim_win_set_cursor(0, { 4, 11 })
+vim.api.nvim_feedkeys('"_di`ci`Y\27', "tx", false)
+local after_empty = table.concat(vim.api.nvim_buf_get_lines(0, 1, -1, false), "|")
+check("ci` on an empty literal keeps the registers", kept == "this" and vim.fn.getreg('"') == "this" and vim.fn.getreg("q") == "old" and vim.fn.getreg("-") == "small" and after_empty == "const a = `X`;|const b = `X`;|const c = `Y`;", kept .. " / " .. vim.fn.getreg("q") .. " / " .. after_empty)
+vim.cmd("bwipeout!")
+scratch_buffer("typescript", { "one two", "const a = ``;" })
+vim.api.nvim_feedkeys("yiw", "tx", false)
+vim.bo.modifiable = false
+vim.api.nvim_win_set_cursor(0, { 2, 11 })
+pcall(vim.api.nvim_feedkeys, "ci`", "tx", false)
+vim.bo.modifiable = true
+vim.api.nvim_win_set_cursor(0, { 1, 4 })
+vim.api.nvim_feedkeys("yiwi\27", "tx", false)
+check("a failed ci` does not touch the registers later", vim.fn.getreg('"') == "two", vim.fn.getreg('"'))
+vim.cmd("bwipeout!")
+scratch_buffer("typescript", { "NEW", "const a = ``;", "f(`q`, ``);", "const b = `x`;" })
+vim.api.nvim_feedkeys("yiw", "tx", false)
+vim.api.nvim_win_set_cursor(0, { 2, 11 })
+vim.api.nvim_feedkeys("gri`", "mtx", false)
+vim.api.nvim_win_set_cursor(0, { 3, 8 })
+vim.api.nvim_feedkeys(".", "mtx", false)
+vim.api.nvim_win_set_cursor(0, { 4, 11 })
+vim.api.nvim_feedkeys(".", "mtx", false)
+local replaced = table.concat(vim.api.nvim_buf_get_lines(0, 1, -1, false), "|")
+check("gri` pastes into empty backticks and repeats", replaced == "const a = `NEW`;|f(`q`, `NEW`);|const b = `NEW`;", replaced)
+vim.cmd("bwipeout!")
+for _, case in ipairs({
+    { "d2i`", { "const a = `one`;" }, 12, "const a = ;" },
+    { "dvi`", { "const a = `one`;" }, 12, vim.NIL },
+    { "di`", { "// `a \\` b` c" }, 5, "// `` c" },
+}) do
+    local results = {}
+    for _, own in ipairs({ false, true }) do
+        scratch_buffer("typescript", case[2])
+        vim.api.nvim_win_set_cursor(0, { 1, case[3] })
+        vim.api.nvim_feedkeys(case[1], own and "ntx" or "mtx", false)
+        table.insert(results, vim.api.nvim_get_current_line())
+        vim.cmd("bwipeout!")
+    end
+    check(case[1] .. " gives the same as Vim's own on: " .. case[2][1], results[1] == results[2] and (case[4] == vim.NIL or results[1] == case[4]), vim.inspect(results))
+end
+for _, case in ipairs({
+    { "gci`", "const a = `b`;", "// const a = `b`;" },
+    { "ysi`)", "const a = ``;", "const a = (``);" },
+}) do
+    scratch_buffer("typescript", { case[2] })
+    vim.bo.commentstring = "// %s"
+    vim.api.nvim_win_set_cursor(0, { 1, 11 })
+    vim.api.nvim_feedkeys(case[1], "mtx", false)
+    check(case[1] .. " works on backticks", vim.api.nvim_get_current_line() == case[3] and vim.fn.mode(true) == "n", vim.api.nvim_get_current_line())
+    vim.cmd("bwipeout!")
+end
+scratch_buffer("go", { "f(`abcdefgh`)" })
+vim.api.nvim_win_set_cursor(0, { 1, 3 })
+vim.api.nvim_feedkeys("yi`", "tx", false)
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { "f(`a`, `bcd`)" })
+vim.api.nvim_win_set_cursor(0, { 1, 10 })
+vim.api.nvim_feedkeys("yi`", "tx", false)
+check("yi` in Go reads the text again after an edit", vim.fn.getreg('"') == "bcd", vim.fn.getreg('"'))
+vim.cmd("bwipeout!")
 local empties = { "f(`q`, ``, ``);", "const b = 1;", "const c = `d`;" }
 local unchanged = "n " .. table.concat(empties, "|")
 for _, case in ipairs({

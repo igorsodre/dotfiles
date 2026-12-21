@@ -63,6 +63,19 @@ const ACTIONS = {
 		await vscode.commands.executeCommand('workbench.action.focusPanel');
 		await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
 	},
+	async showServices() {
+		await vscode.commands.executeCommand('jbServices.tree.focus');
+		await sleep(500);
+	},
+	async refreshServices() {
+		await vscode.commands.executeCommand('jbServices.refresh');
+	},
+	async closeSearch() {
+		await vscode.commands.executeCommand('closeFindWidget');
+		await vscode.commands.executeCommand('workbench.action.closeSidebar');
+		await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+		await sleep(300);
+	},
 	async startDebugPaused() {
 		await openFile(API_MAIN());
 		vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(vscode.Uri.file(API_MAIN()), new vscode.Position(5, 0)))]);
@@ -84,6 +97,7 @@ function snapshot() {
 		ack: lastAck,
 		activeFile: editor ? path.basename(editor.document.uri.fsPath) : null,
 		selection: editor ? [editor.selection.active.line, editor.selection.active.character] : null,
+		mode: !editor ? null : !editor.selection.isEmpty ? 'visual' : editor.options.cursorStyle === vscode.TextEditorCursorStyle.Line ? 'insert' : 'normal',
 		cursors: editor ? editor.selections.length : 0,
 		sampleLines: sample ? sample.getText().split('\n') : null,
 		tabs: vscode.window.tabGroups.all.flatMap((group) => group.tabs.map((tab) => tab.label)),
