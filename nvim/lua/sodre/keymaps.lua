@@ -41,11 +41,9 @@ map("i", "<C-b>", "<Esc>bi")
 map("i", "<C-o>", "<Esc>o")
 map("i", "<S-CR>", "<CR><Esc>0<BS>a")
 
-for _, typo in ipairs({ "W", "Q", "Wq", "WQ", "wQ", "Wa", "Qall" }) do
-    vim.cmd.cnoreabbrev(typo, typo:lower())
-end
-for _, typo in ipairs({ "W!", "Q!", "Qall!" }) do
-    vim.cmd.cnoreabbrev(typo, typo:lower())
+-- Only a whole ":" command is corrected, so a search for "W" or ":e W" is left alone.
+for _, typo in ipairs({ "W", "Q", "Wq", "WQ", "wQ", "Wa", "Qall", "W!", "Q!", "Qall!" }) do
+    vim.cmd(("cnoreabbrev <expr> %s getcmdtype() ==# ':' && getcmdline() ==# '%s' ? '%s' : '%s'"):format(typo, typo, typo:lower(), typo))
 end
 
 -- Neovim's default LSP maps (grr, gra, ...) would delay ReplaceWithRegister's gr{motion}.

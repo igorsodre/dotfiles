@@ -34,9 +34,7 @@
 		"**/.classpath": true,
 		"**/.factorypath": true,
 		"**/.project": true,
-		"**/.settings": true,
-		"**/bin": true,
-		"**/obj": true
+		"**/.settings": true
 	},
 	"explorer.confirmDelete": false,
 	"explorer.compactFolders": false,
@@ -87,17 +85,12 @@
 		"javascript": "javascriptreact"
 	},
 	"emmet.showSuggestionsAsSnippets": true,
-	"auto-close-tag.SublimeText3Mode": true,
-	"color-highlight.markerType": "dot-before",
-	"color-highlight.matchWords": true,
-	"firefox.executable": "~/bin/firefox-developer/firefox",
-	"firefox.profileDir": "~/.mozilla/firefox/8wagv1bk.dev-edition-default",
 	"xml.server.binary.trustedHashes": [
 		"160c3a783fc8ba5cb4b00a98357069c0c8e34ce8816f4f966cee4c1515baa767"
 	],
 	"docker.extension.enableComposeLanguageServer": false,
 	"[dockercompose]": {
-		"editor.defaultFormatter": "ms-azuretools.vscode-docker"
+		"editor.defaultFormatter": "ms-azuretools.vscode-containers"
 	},
 	"extensions.experimental.affinity": {
 		"asvetliakov.vscode-neovim": 1
@@ -131,5 +124,11 @@
 	],
 	"vscode-neovim.neovimExecutablePaths.linux": "/home/sodre/.local/share/bob/nvim-bin/nvim",
 	"claudeCode.newLook": true,
-	"todo-tree.ripgrep.ripgrep": "/usr/local/bin/rg"
+	"todo-tree.ripgrep.ripgrep": "/usr/local/bin/rg",
+	"editor.linkedEditing": true,
+	"css.enabledLanguages": [
+		"html",
+		"javascriptreact",
+		"typescriptreact"
+	]
 }

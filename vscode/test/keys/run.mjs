@@ -174,8 +174,9 @@ async function runChecks(cdp) {
 
 	await helper('resetSample', { line: totalLine, character: sample[totalLine].indexOf('total') });
 	await press(cdp, 'i');
-	await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'CapsLock', windowsVirtualKeyCode: 27 });
-	await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'CapsLock', windowsVirtualKeyCode: 27 });
+	const capsLockCode = IS_MAC ? 'Escape' : 'CapsLock';
+	await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: capsLockCode, windowsVirtualKeyCode: 27 });
+	await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: capsLockCode, windowsVirtualKeyCode: 27 });
 	await sleep(250);
 	await typeText(cdp, 'x');
 	state = await waitState((current) => current.sampleLines && current.sampleLines[totalLine].includes('consttotal'), 5000);

@@ -49,14 +49,13 @@ function knownExtensionSettingKeys() {
 }
 
 const CAPS_LOCK_KEY = '[CapsLock]';
-const SETTINGS_OF_UNTESTED_EXTENSIONS = /^(firefox|xml|docker|color-highlight|auto-close-tag|redhat)\./;
 
 function checkSettings() {
 	const repoSettings = readJsonFile(process.env.REPO_SETTINGS);
 	const extensionKeys = knownExtensionSettingKeys();
 	const configuration = vscode.workspace.getConfiguration();
 	const unknown = Object.keys(repoSettings).filter((key) => {
-		if (key.startsWith('[') || SETTINGS_OF_UNTESTED_EXTENSIONS.test(key)) return false;
+		if (key.startsWith('[')) return false;
 		if (extensionKeys.has(key)) return false;
 		const inspected = configuration.inspect(key);
 		return !inspected || inspected.defaultValue === undefined;
@@ -207,14 +206,65 @@ async function checkServices(folder) {
 
 	await api.start('api › start:dev', true);
 	await waitFor(() => api.runningNames().includes('api › start:dev'), 30000);
-	await api.restart('api › start:dev');
-	const restarted = await waitFor(() => api.runningModes()['api › start:dev'] === true, 30000);
-	record('restart keeps Run without debugging', restarted, JSON.stringify(api.runningModes()));
+	const sessionBefore = api.sessionId('api › start:dev');
+	const restartResult = await api.restart('api › start:dev');
+	const restarted = await waitFor(() => {
+		const sessionAfter = api.sessionId('api › start:dev');
+		return sessionAfter !== undefined && sessionAfter !== sessionBefore && api.runningModes()['api › start:dev'] === true;
+	}, 30000);
+	record('restart starts a new session and keeps Run without debugging', restartResult === true && sessionBefore !== undefined && restarted, `before=${sessionBefore} after=${api.sessionId('api › start:dev')} result=${restartResult} ${JSON.stringify(api.runningModes())}`);
+
+	const service = 'api › start:dev';
+	const sessionRunning = api.sessionId(service);
+	let startEvents = 0;
+	let startedConfiguration = {};
+	const startListener = vscode.debug.onDidStartDebugSession((session) => {
+		if (session.parentSession || session.name !== service) return;
+		startEvents += 1;
+		startedConfiguration = session.configuration;
+	});
+	await api.start(service);
+	await sleep(1500);
+	record('starting a running service again starts nothing', startEvents === 0 && sessionRunning !== undefined && api.sessionId(service) === sessionRunning, `events=${startEvents} before=${sessionRunning} after=${api.sessionId(service)}`);
+	await api.stop(service);
+	await waitFor(() => api.sessionId(service) === undefined, 20000);
+	startEvents = 0;
+	await Promise.all([api.start(service, true), api.start(service, true)]);
+	await waitFor(() => api.sessionId(service) !== undefined, 30000);
+	const sessionStarted = api.sessionId(service);
+	await sleep(1500);
+	startListener.dispose();
+	record('two starts at the same time start one session', startEvents === 1 && sessionStarted !== undefined && api.sessionId(service) === sessionStarted, `events=${startEvents} first=${sessionStarted} last=${api.sessionId(service)}`);
+
+	const { jbServices, cwd, command } = startedConfiguration;
+	record('a running script session keeps the values the panel finds it by', jbServices === true && cwd === path.join(root, 'apps', 'api') && command === 'pnpm run start:dev', JSON.stringify({ jbServices, cwd, command }));
+	await api.stop(service);
+	await waitFor(() => api.runningNames().length === 0, 20000);
+	const interruptedStart = api.start('backend');
+	await api.stop('backend');
+	await interruptedStart;
+	await sleep(3000);
+	const stayedStopped = await waitFor(() => api.runningNames().length === 0 && !vscode.debug.activeDebugSession, 20000);
+	record('stopping a group while it starts leaves nothing running', stayedStopped, api.runningNames().join(', '));
+
+	const unknownError = await api.start('no such service').then(() => undefined, (error) => error.message);
+	record('the test API names an unknown service in its error', /no such service/.test(unknownError || ''), unknownError);
 	await api.start('backend');
 	await waitFor(() => api.runningNames().length >= 2, 30000);
 	await api.stopAll();
 	const stopAllWorked = await waitFor(() => api.runningNames().length === 0, 20000);
 	record('Stop all ends every running service', stopAllWorked, api.runningNames().join(', '));
+
+	record('the status bar item is shown while the folder has services', api.statusBarVisible() === true);
+	const launchFile = path.join(root, '.vscode', 'launch.json');
+	const goodLaunch = fs.readFileSync(launchFile, 'utf8');
+	const errorsBefore = api.errors();
+	fs.writeFileSync(launchFile, '{ "configurations": [');
+	api.refresh();
+	const errorsWhileBroken = api.errors();
+	fs.writeFileSync(launchFile, goodLaunch);
+	api.refresh();
+	record('a broken launch.json is reported until it is repaired', errorsBefore.length === 0 && errorsWhileBroken.some((message) => message.includes('launch.json')) && api.errors().length === 0, JSON.stringify({ errorsBefore, errorsWhileBroken, errorsAfter: api.errors() }));
 
 	await api.deleteGroup('backend');
 	const launchAfterDelete = JSON.parse(fs.readFileSync(path.join(root, '.vscode', 'launch.json'), 'utf8'));
@@ -235,8 +285,9 @@ async function checkCapsLockTwins() {
 	const escapeBindings = parseJsonWithComments(defaults).filter((binding) => binding.key === 'escape');
 	fs.writeFileSync(path.join(path.dirname(RESULT_FILE), 'default-escape-keybindings.json'), JSON.stringify(escapeBindings, null, 1));
 	const repoBindings = parseJsonWithComments(fs.readFileSync(path.join(path.dirname(process.env.REPO_SETTINGS), 'keybindings.json'), 'utf8'));
+	const { twinWhen } = await import('../caps-lock-twins.mjs');
 	const twins = new Set(repoBindings.filter((binding) => binding.key === CAPS_LOCK_KEY).map((binding) => `${binding.command}|${binding.when || ''}`));
-	const missing = escapeBindings.filter((binding) => !twins.has(`${binding.command}|${binding.when || ''}`));
+	const missing = escapeBindings.filter((binding) => !twins.has(`${binding.command}|${twinWhen(binding.when)}`));
 	record('every default Escape shortcut has a Caps Lock twin', escapeBindings.length > 0 && missing.length === 0, `${escapeBindings.length} Escape shortcuts; ${missing.length} missing (${missing.map((binding) => binding.command).join(', ')}). Fix: node vscode/test/caps-lock-twins.mjs ${path.join(path.dirname(RESULT_FILE), 'default-escape-keybindings.json')}`);
 }
 
@@ -273,7 +324,7 @@ exports.run = async function run() {
 		await checkNeovim(editor).catch((error) => record('Vim checks ran to the end', false, error.message));
 		await checkServices(folder);
 		await checkSettingsSymlink();
-		await checkCapsLockTwins();
+		if (process.platform === 'linux') await checkCapsLockTwins();
 	} catch (error) {
 		record('suite finished without an exception', false, error && error.stack);
 		return;

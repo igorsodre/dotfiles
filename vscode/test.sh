@@ -26,16 +26,25 @@ case "$(uname -s)" in
 	Linux)
 		OS=linux
 		CODE_EXE="${CODE_EXE:-/usr/share/code/code}"
-		CODE_CLI="${CODE_CLI:-$(command -v code)}"
+		CODE_CLI="${CODE_CLI:-$(command -v code || true)}"
 		;;
 esac
+CODE_CLI="$(command -v "$CODE_CLI" || true)"
+if [[ -n "${VSCODE_IPC_HOOK_CLI:-}" ]]; then
+	echo "Run this in a normal terminal: in a VS Code remote window, 'code' ignores --extensions-dir and would change your real extensions." >&2
+	exit 1
+fi
+[[ -n "$CODE_CLI" ]] || { echo "VS Code's 'code' command was not found. Install VS Code, or set CODE_CLI." >&2; exit 1; }
 # bob's nvim-bin/nvim is a proxy that reads bob's files from XDG_DATA_HOME, which the tests replace, so use the real binary.
-BOB_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bob"
+source "$VSCODE_DIR/bob-dir.sh"
+BOB_DIR="$(bob_dir)"
 BOB_NVIM=""
 [[ -r "$BOB_DIR/used" ]] && BOB_NVIM="$BOB_DIR/$(tr -d '[:space:]' < "$BOB_DIR/used")/bin/nvim"
 if [[ -z "${NVIM_BIN:-}" ]]; then
-	if [[ -n "$BOB_NVIM" && -x "$BOB_NVIM" ]]; then NVIM_BIN="$BOB_NVIM"; else NVIM_BIN="$(command -v nvim)"; fi
+	if [[ -n "$BOB_NVIM" && -x "$BOB_NVIM" ]]; then NVIM_BIN="$BOB_NVIM"; else NVIM_BIN="$(command -v nvim || true)"; fi
 fi
+NVIM_BIN="$(command -v "$NVIM_BIN" || true)"
+[[ -n "$NVIM_BIN" ]] || { echo "Neovim was not found. Run vscode/install.sh, or set NVIM_BIN." >&2; exit 1; }
 
 stage() { printf '\n== %s\n' "$1"; }
 fail() { FAILED+=("$1"); printf 'FAIL %s\n' "$1"; }
@@ -61,7 +70,7 @@ pinned_version="$(tr -d '[:space:]' < "$REPO_DIR/nvim/.nvim-version")"
 startup_status=0
 startup_output="$("$NVIM_BIN" --headless +qa 2>&1)" || startup_status=$?
 if [[ -n "$startup_output" || "$startup_status" != 0 ]]; then fail "Neovim startup (exit $startup_status): $startup_output"; else echo "ok   Neovim starts without printing anything"; fi
-"$NVIM_BIN" --headless -c "luafile $TEST_DIR/nvim/check.lua" -- "$TEST_DIR/fixtures/monorepo/packages/shared/src/sample.ts" 2>&1 || fail "Neovim checks"
+"$NVIM_BIN" --headless -c "luafile $TEST_DIR/nvim/check.lua" -c "cquit 1" -- "$TEST_DIR/fixtures/monorepo/packages/shared/src/sample.ts" 2>&1 || fail "Neovim checks"
 
 stage "Fixture monorepo"
 FIXTURE="$WORK_DIR/monorepo"
@@ -74,10 +83,17 @@ echo "ok"
 stage "VS Code extensions (cached in $CACHE_DIR/extensions)"
 EXTENSIONS_DIR="$CACHE_DIR/extensions"
 EXPECTED=()
+INSTALLED="$("$CODE_CLI" --extensions-dir "$EXTENSIONS_DIR" --list-extensions 2>/dev/null || true)"
+# An extension that left extensions.txt must leave the cache too, or the tests run with it. VS Code keeps the ones others need.
+while IFS= read -r id; do
+	[[ -z "$id" || "$id" == sodre.jb-services ]] && continue
+	grep -qix "$id" "$VSCODE_DIR/extensions.txt" || "$CODE_CLI" --extensions-dir "$EXTENSIONS_DIR" --uninstall-extension "$id" >/dev/null 2>&1 || true
+done <<<"$INSTALLED"
+INSTALLED="$("$CODE_CLI" --extensions-dir "$EXTENSIONS_DIR" --list-extensions 2>/dev/null || true)"
 while IFS= read -r id; do
 	[[ -z "$id" || "$id" == \#* ]] && continue
 	EXPECTED+=("$id")
-	if ! "$CODE_CLI" --extensions-dir "$EXTENSIONS_DIR" --list-extensions 2>/dev/null | grep -qix "$id"; then
+	if ! grep -qix "$id" <<<"$INSTALLED"; then
 		"$CODE_CLI" --extensions-dir "$EXTENSIONS_DIR" --install-extension "$id" >/dev/null || fail "install $id"
 	fi
 done < "$VSCODE_DIR/extensions.txt"
@@ -89,7 +105,7 @@ prepare_user_dir() {
 	local user_dir="$1/User"
 	mkdir -p "$user_dir"
 	python3 -I - "$VSCODE_DIR/settings.json" "$WORK_DIR/settings-under-test.json" "$OS" "$NVIM_BIN" <<'PY'
-import json, shutil, sys
+import json, sys
 source, target, os_name, nvim = sys.argv[1:5]
 with open(source, encoding="utf-8") as handle:
     settings = json.load(handle)
@@ -102,8 +118,6 @@ settings.update({
     "workbench.welcomePage.walkthroughs.openOnInstall": False,
     f"vscode-neovim.neovimExecutablePaths.{os_name}": nvim,
 })
-if shutil.which("rg"):
-    settings["todo-tree.ripgrep.ripgrep"] = shutil.which("rg")
 with open(target, "w", encoding="utf-8") as handle:
     json.dump(settings, handle, indent="\t")
 PY

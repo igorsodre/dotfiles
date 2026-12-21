@@ -13,12 +13,12 @@ end
 check("startup has no error message", vim.v.errmsg == "", vim.v.errmsg)
 
 local mapping = vim.fn.maparg("à", "n")
-check("dead-key à jumps to mark a", mapping == "`a", mapping)
-check("insert <C-w> moves to end of word", vim.fn.maparg("<C-w>", "i") == "<Esc>ea")
-check("insert <C-b> moves to start of word", vim.fn.maparg("<C-b>", "i") == "<Esc>bi")
+check("dead-key à is mapped to `a", mapping == "`a", mapping)
+check("insert <C-w> is mapped to <Esc>ea", vim.fn.maparg("<C-w>", "i") == "<Esc>ea")
+check("insert <C-b> is mapped to <Esc>bi", vim.fn.maparg("<C-b>", "i") == "<Esc>bi")
 check("<S-q> is not mapped in insert mode", vim.fn.maparg("<S-q>", "i") == "" and vim.fn.maparg("Q", "i") == "")
 check("terminal <C-i> is left as Tab", vim.fn.maparg("<C-i>", "i") == "")
-check(":W abbreviation is command-line only", vim.fn.maparg("W", "c", true) == "w" and vim.fn.maparg("W", "i", true) == "")
+check(":W abbreviation is not set in insert mode", vim.fn.maparg("W", "i", true) == "")
 check("af text object is mapped", vim.fn.maparg("af", "o") ~= "" and vim.fn.maparg("af", "x") ~= "")
 check("argtextobj ia is mapped", vim.fn.maparg("ia", "o") ~= "")
 check("ReplaceWithRegister gr is mapped", vim.fn.maparg("gr", "n") ~= "")
@@ -31,6 +31,26 @@ vim.api.nvim_exec_autocmds("TextYankPost", { modeline = false })
 local after_yank = vim.api.nvim_exec2("messages", { output = true }).output
 check("yanking prints no deprecation message", not after_yank:find("deprecated", 1, true), after_yank)
 vim.cmd("bwipeout!")
+
+-- Abbreviations expand only for typed keys, hence the "t" flag.
+vim.keymap.set("c", "<F2>", "<Cmd>lua vim.g.typed_cmdline = vim.fn.getcmdline()<CR>")
+local function typed_cmdline(keys)
+    vim.g.typed_cmdline = nil
+    vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes(keys .. "<F2><C-c>", true, false, true), "tx", false)
+    return vim.g.typed_cmdline
+end
+for _, case in ipairs({
+    { ":W ", "w ", ":W becomes :w" },
+    { ":Wq ", "wq ", ":Wq becomes :wq" },
+    { ":W! ", "w! ", ":W! becomes :w!" },
+    { "/W ", "W ", "a search for W is left alone" },
+    { ":e W ", "e W ", "a W argument is left alone" },
+    { ":echo Q ", "echo Q ", "a Q argument is left alone" },
+}) do
+    local got = typed_cmdline(case[1])
+    check("abbreviation: " .. case[3], got == case[2], vim.inspect(got))
+end
+vim.keymap.del("c", "<F2>")
 
 local lazy = require("lazy.core.config")
 for _, name in ipairs({ "vim-surround", "ReplaceWithRegister", "argtextobj.vim", "nvim-various-textobjs" }) do
@@ -50,6 +70,10 @@ local symbols = {
     { kind = "Function", start = 13, finish = 16, children = {} },
     { kind = "Variable", start = 18, finish = 21, children = {} },
 }
+local function range_in(buffer, symbol, line)
+    local first, last = textobjects.find_range(buffer, { symbol }, line, "function", false)
+    return first and (first .. "-" .. last) or "none"
+end
 local function range(line, target, inner)
     local first, last = textobjects.find_range(bufnr, symbols, line, target, inner)
     return first and (first .. "-" .. last) or "none"
@@ -61,13 +85,103 @@ check("af inside an arrow function const", range(19, "function", false) == "18-2
 check("af on a property line finds nothing", range(1, "function", false) == "none", range(1, "function", false))
 
 require("lazy").load({ plugins = { "nvim-various-textobjs" } })
-check("iv selects a camelCase segment", vim.fn.maparg("iv", "o", false, true).desc == "subword text object", vim.inspect(vim.fn.maparg("iv", "o", false, true).desc))
+vim.cmd("enew")
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo_bar_baz", "fooBarBaz" })
+vim.api.nvim_win_set_cursor(0, { 1, 4 })
+vim.cmd("normal div")
+vim.api.nvim_win_set_cursor(0, { 2, 4 })
+vim.cmd("normal civXX")
+local subword_lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+check("div deletes a snake_case segment without its _", subword_lines[1] == "foo__baz", subword_lines[1])
+check("civ changes a camelCase segment", subword_lines[2] == "fooXXBaz", subword_lines[2])
+vim.cmd("bwipeout!")
 for _, lhs in ipairs({ "r", "R", "C", "n", "L", "Q", "|", "!", ".", "gw" }) do
     check("visual " .. lhs .. " keeps its Vim meaning", vim.fn.maparg(lhs, "x") == "" and vim.fn.maparg(lhs, "o") == "", vim.fn.maparg(lhs, "x"))
 end
 
 local symbols_without_lsp, reason = textobjects.symbols(bufnr)
 check("no language server: symbols return at once with a reason", symbols_without_lsp == nil and reason ~= nil, tostring(reason))
+
+-- Starts an in-process language server; answer(callback) handles its documentSymbol request.
+local function start_server(buffer, name, answer)
+    return vim.lsp.start({
+        name = name,
+        root_dir = vim.fn.getcwd(),
+        cmd = function(dispatchers)
+            local closing, request_id = false, 0
+            return {
+                request = function(method, _, callback)
+                    request_id = request_id + 1
+                    if method == "initialize" then
+                        vim.schedule(function()
+                            callback(nil, { capabilities = { documentSymbolProvider = true } })
+                        end)
+                    elseif method == "textDocument/documentSymbol" then
+                        answer(callback)
+                    elseif method == "shutdown" then
+                        vim.schedule(function()
+                            callback(nil, nil)
+                        end)
+                    end
+                    return true, request_id
+                end,
+                notify = function(method)
+                    if method == "exit" then
+                        closing = true
+                        dispatchers.on_exit(0, 0)
+                    end
+                    return true
+                end,
+                is_closing = function()
+                    return closing
+                end,
+                terminate = function()
+                    closing = true
+                end,
+            }
+        end,
+    }, { bufnr = buffer })
+end
+local function symbols_from_servers(answers)
+    local buffer = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(buffer, vim.fn.tempname() .. ".ts")
+    for name, answer in pairs(answers) do
+        start_server(buffer, name, answer)
+    end
+    vim.wait(2000, function()
+        return #vim.lsp.get_clients({ bufnr = buffer, method = "textDocument/documentSymbol" }) == vim.tbl_count(answers)
+    end)
+    local result, why = textobjects.symbols(buffer)
+    for _, client in ipairs(vim.lsp.get_clients({ bufnr = buffer })) do
+        client:stop(true)
+    end
+    vim.api.nvim_buf_delete(buffer, { force = true })
+    return result, why
+end
+local silent_result, silent_reason = symbols_from_servers({ silent = function() end })
+check("an LSP timeout is reported", silent_result == nil and silent_reason == "LSP request timed out", tostring(silent_reason))
+local failing_result, failing_reason = symbols_from_servers({
+    failing = function(callback)
+        vim.schedule(function()
+            callback({ code = -32603, message = "boom" }, nil)
+        end)
+    end,
+})
+check("an LSP error is reported", failing_result == nil and tostring(failing_reason):find("boom", 1, true) ~= nil, tostring(failing_reason))
+local mixed_start = vim.uv.hrtime()
+local mixed_result, mixed_reason = symbols_from_servers({
+    hanging = function() end,
+    good = function(callback)
+        local position = { line = 0, character = 0 }
+        local range = { start = position, ["end"] = position }
+        vim.schedule(function()
+            callback(nil, { { name = "f", kind = 12, range = range, selectionRange = range } })
+        end)
+    end,
+})
+local mixed_ms = (vim.uv.hrtime() - mixed_start) / 1e6
+check("a hanging server does not delay another server's answer", mixed_ms < 1500, mixed_ms .. " ms")
+check("a hanging server does not hide another server's symbols", mixed_result ~= nil and #mixed_result == 1 and mixed_result[1].kind == "Function", tostring(mixed_reason))
 
 vim.cmd("enew")
 local scratch = vim.api.nvim_get_current_buf()
@@ -127,12 +241,354 @@ check("if finds a method body that closes mid-line", inner_range({ kind = "Metho
 check("a config object holding arrows is not a function", not textobjects.looks_like_function(scratch, variable(26, 28)))
 check("if works on a JSX component with a self-closing tag", inner_range({ kind = "Function", start = 29, finish = 31, children = {} }, 30, "function") == "30-30", inner_range({ kind = "Function", start = 29, finish = 31, children = {} }, 30, "function"))
 check("if reads symbol columns as UTF-16", inner_range({ kind = "Function", start = 32, start_col = 11, finish = 34, finish_col = 1, children = {} }, 33, "function") == "33-33", inner_range({ kind = "Function", start = 32, start_col = 11, finish = 34, finish_col = 1, children = {} }, 33, "function"))
+vim.api.nvim_buf_set_lines(scratch, -1, -1, false, {
+    "const fetchAll = async function () {", -- 35
+    "    return 1;",
+    "};",
+    "const gen = async function* () {}", -- 38
+    "const typed: (a: number) => void = noop;", -- 39
+    "const table: Record<string, () => void> = {};", -- 40
+    "const both: () => void = () => {};", -- 41
+})
+check("an async function expression is a function", textobjects.looks_like_function(scratch, variable(35, 37)))
+check("an async generator expression is a function", textobjects.looks_like_function(scratch, variable(38, 38)))
+check("a => in a type annotation is not a function", not textobjects.looks_like_function(scratch, variable(39, 39)))
+check("a => in a generic type argument is not a function", not textobjects.looks_like_function(scratch, variable(40, 40)))
+check("an arrow function with a function type is a function", textobjects.looks_like_function(scratch, variable(41, 41)))
 textobjects.symbols = function()
     return {}
 end
 vim.api.nvim_win_set_cursor(0, { 5, 4 })
 vim.cmd("normal cifXX")
 check("cif with no function cancels the change", not vim.api.nvim_buf_get_lines(scratch, 4, 5, false)[1]:find("XX", 1, true), vim.api.nvim_buf_get_lines(scratch, 4, 5, false)[1])
+vim.cmd("bwipeout!")
+
+local function scratch_buffer(filetype, lines)
+    vim.cmd("enew")
+    local buffer = vim.api.nvim_get_current_buf()
+    vim.cmd("noautocmd setlocal filetype=" .. filetype)
+    vim.api.nvim_buf_set_lines(buffer, 0, -1, false, lines)
+    return buffer
+end
+local function body(buffer, symbol, line, target)
+    local a, b, why = textobjects.find_range(buffer, { symbol }, line, target, true)
+    return tostring(a) .. "-" .. tostring(b), why
+end
+
+local python = scratch_buffer("python", {
+    "def build(name):",
+    "    return {",
+    "        'name': name,",
+    "    }",
+    "class Settings:",
+    "    defaults = {",
+    "        'a': 1,",
+    "    }",
+    "@decorated({",
+    "    'b': 2,",
+    "})",
+    "def wrapped(",
+    "    value,",
+    "):",
+    "    data = {",
+    "        'c': value,",
+    "    }",
+})
+local python_body, python_reason = body(python, { kind = "Function", start = 0, finish = 3, children = {} }, 2, "function")
+check("if in a Python function with a dict finds no body", python_body == "nil-nil" and python_reason ~= nil, python_body)
+check("ic in a Python class with a dict finds no body", body(python, { kind = "Class", start = 4, finish = 7, children = {} }, 6, "class") == "nil-nil", (body(python, { kind = "Class", start = 4, finish = 7, children = {} }, 6, "class")))
+check("if in a decorated Python function finds no body", body(python, { kind = "Function", start = 8, finish = 16, children = {} }, 15, "function") == "nil-nil", (body(python, { kind = "Function", start = 8, finish = 16, children = {} }, 15, "function")))
+vim.cmd("bwipeout!")
+
+local lua = scratch_buffer("lua", {
+    "local function make()",
+    "    local t = {",
+    "        a = 1,",
+    "    }",
+    "    return t",
+    "end",
+})
+check("if in a Lua function with a table finds no body", body(lua, { kind = "Function", start = 0, finish = 5, children = {} }, 2, "function") == "nil-nil", (body(lua, { kind = "Function", start = 0, finish = 5, children = {} }, 2, "function")))
+vim.cmd("bwipeout!")
+
+local csharp = scratch_buffer("cs", {
+    "[HttpGet]",
+    "public void Run()",
+    "{",
+    "    var x = 1;",
+    "}",
+    "public int Count => items.Length;",
+    "var square = (int n) => n * n;",
+})
+check("if finds a body whose { is alone on the next line", body(csharp, { kind = "Method", start = 0, finish = 4, children = {} }, 3, "function") == "3-3", (body(csharp, { kind = "Method", start = 0, finish = 4, children = {} }, 3, "function")))
+check("af on a C# => property finds nothing", range_in(csharp, { kind = "Property", start = 5, finish = 5, children = {} }, 5) == "none", range_in(csharp, { kind = "Property", start = 5, finish = 5, children = {} }, 5))
+check("af on a C# => variable finds nothing", range_in(csharp, { kind = "Variable", start = 6, finish = 6, children = {} }, 6) == "none", range_in(csharp, { kind = "Variable", start = 6, finish = 6, children = {} }, 6))
+vim.cmd("bwipeout!")
+
+local typescript = scratch_buffer("typescript", {
+    "handler = () => {",
+    "    run();",
+    "};",
+    "callback: () => void;",
+    "handle = async () => {};",
+})
+check("af on a TS property holding an arrow finds it", range_in(typescript, { kind = "Property", start = 0, finish = 2, children = {} }, 1) == "0-2", range_in(typescript, { kind = "Property", start = 0, finish = 2, children = {} }, 1))
+check("af on a TS property holding an async arrow finds it", range_in(typescript, { kind = "Property", start = 4, finish = 4, children = {} }, 4) == "4-4", range_in(typescript, { kind = "Property", start = 4, finish = 4, children = {} }, 4))
+check("af on a TS property with a function type finds nothing", range_in(typescript, { kind = "Property", start = 3, finish = 3, children = {} }, 3) == "none", range_in(typescript, { kind = "Property", start = 3, finish = 3, children = {} }, 3))
+check("af on a TS variable holding an arrow finds it", range_in(typescript, { kind = "Variable", start = 0, finish = 2, children = {} }, 1) == "0-2", range_in(typescript, { kind = "Variable", start = 0, finish = 2, children = {} }, 1))
+
+vim.cmd("bwipeout!")
+
+-- The symbol spans the whole text. The body is the lines holding BODY; without one, no body is expected.
+local function check_body(name, filetype, kind, text)
+    local lines = vim.split(text, "\n")
+    local buffer = scratch_buffer(filetype, lines)
+    local want_first, want_last
+    for number, line in ipairs(lines) do
+        if line:find("BODY", 1, true) then
+            want_first, want_last = want_first or number - 1, number - 1
+        end
+    end
+    local target = kind == "Class" and "class" or "function"
+    local got = body(buffer, { kind = kind, start = 0, finish = #lines - 1, children = {} }, 0, target)
+    check(name, got == tostring(want_first) .. "-" .. tostring(want_last), got)
+    vim.cmd("bwipeout!")
+end
+for _, case in ipairs({
+    { "if works after type parameters on their own lines", "typescript", "Function", "function pick<\n  T,\n  K,\n>(o: T, k: K) {\n  BODY();\n}" },
+    { "if works after a wrapped union return type", "typescript", "Method", "find(): Promise<\n  A | B\n> {\n  BODY();\n}" },
+    { "if works on an arrow that starts on the line after =", "typescript", "Function", "const make =\n  (a: A) =>\n  async () => {\n    BODY();\n  };" },
+    { "ic works with extends and implements on their own lines", "typescript", "Class", "class A\n  extends B\n  implements C\n{\n  BODY = 1;\n}" },
+    { "ic works with a C# base on its own line", "cs", "Class", "public class A\n    : Base\n{\n    int BODY;\n}" },
+    { "if works with a C# where on its own line", "cs", "Method", "void F<T>()\n    where T : new()\n{\n    BODY();\n}" },
+    { "if works with a Java throws on its own line", "java", "Method", "void f()\n    throws E {\n    BODY();\n}" },
+    { "if works with a Rust where on its own lines", "rust", "Function", "fn f<T>(t: T)\nwhere\n    T: Clone,\n{\n    BODY();\n}" },
+    { "if works after a decorator on the same line", "typescript", "Method", "@Get() findAll() {\n  BODY();\n}" },
+    { "ic works after a decorator on the same line", "typescript", "Class", "@Injectable() export class A {\n  BODY = 1;\n}" },
+    { "if works on a computed method name", "typescript", "Method", "[Symbol.iterator]() {\n  BODY();\n}" },
+    { "if works after a C# attribute on the same line", "cs", "Method", "[Fact] public void F() {\n    BODY();\n}" },
+    { "if skips destructured parameters before a lone {", "typescript", "Function", "function A({\n  a,\n  b,\n}: Props)\n{\n  BODY();\n}" },
+    { "ic does not take a decorator's object for the body", "typescript", "Class", "@Module({\n  a: 1,\n})\nexport class A {}" },
+    { "if skips several decorators in a row", "typescript", "Method", "@A\n@b.C<D>({\n  a: 1,\n})\n@E({\n  b: 2,\n}) run(): void;" },
+    { "if skips a C# attribute's object", "cs", "Method", "[A(new[] {\n    1,\n})]\n[B] abstract void F();" },
+    { "if skips a Rust attribute's braces", "rust", "Function", "#[a({\n    1\n})]\nfn f();" },
+    { "if reads JSX text with an apostrophe", "typescriptreact", "Function", "function Card() {\n  BODY();\n  BODY(<p>Don't {on && (\n    BODY\n  )}</p>, BODY);\n}" },
+    { "if reads a Rust header with a lifetime and a comment", "rust", "Function", "fn f(x: &'a str) { // it's borrowed\n    BODY();\n}" },
+    { "if ignores a brace in a Rust char literal", "rust", "Function", "fn f() {\n    BODY('}');\n    BODY('\\'', '}');\n}" },
+    { "if reads JSX text with two apostrophes around a brace", "typescriptreact", "Function", "function Card() {\n  BODY(<p>Don't {on && (<b>can't</b>\n    , BODY)}</p>);\n}" },
+    { "if reads JSX text with an apostrophe after a word", "typescriptreact", "Function", "function Card() {\n  BODY(<p>Users' {on ? (\n    BODY\n  ) : null} friends' x</p>, BODY);\n}" },
+    { "if reads JSX text with a lone apostrophe after a space", "typescriptreact", "Function", "function Card() {\n  BODY(<p>rock 'n roll {on && (\n    BODY\n  )}</p>, BODY);\n}" },
+    { "if ignores a brace in a prefixed C++ character", "cpp", "Function", "int f() {\n    BODY(L'{');\n    BODY(u8'\"');\n}" },
+    { "if ignores a brace in a string right after case", "typescript", "Function", "function f(x) {\n  switch (BODY) {\n    case'{': BODY();\n  } BODY();\n}" },
+    { "if reads JSX text with a one-letter word before an apostrophe", "typescriptreact", "Function", "function Card() {\n  BODY(<p>L'un {on && (<b>d'eux</b>\n    , BODY)}</p>);\n}" },
+    { "if gives no body for {} after an object in the parameters", "typescript", "Constructor", "constructor(\n  private logger = new Logger(X.name, {\n    timestamp: true,\n  }),\n) {}" },
+    { "if gives no body for a one-line body after destructured parameters", "typescript", "Function", "function f({\n  a,\n}: P) { return a; }" },
+    { "if keeps a body whose last line holds a one-line object", "typescript", "Function", "function f() {\n  BODY();\n  g({}); }" },
+    { "if gives no body for a const arrow with an empty body", "typescript", "Constant", "Button = ({\n  a,\n  b,\n}: Props) => {};" },
+    { "if gives no body for a const arrow with a one-line body", "typescript", "Constant", "Button = ({\n  a,\n}: Props) => { return a; }" },
+    { "if gives no body for a const arrow that returns JSX", "typescriptreact", "Constant", "Button = ({\n  a,\n}: Props) => <button/>" },
+    { "if gives no body for a const arrow that returns a name", "typescript", "Constant", "Button = ({\n  a,\n}: Props) => a" },
+    { "if gives no body for a class field arrow with an empty body", "typescript", "Property", "f = ({\n  a,\n}) => {};" },
+    { "if gives no body for a one-line function expression", "typescript", "Constant", "f = function ({\n  a,\n}) { return a; };" },
+    { "if gives no body for a callback that returns a name", "typescript", "Function", "({\n  a,\n}) => a" },
+    { "if gives no body for a wrapped arrow that returns a name", "typescript", "Constant", "Row = memo(({\n  a,\n}) => a);" },
+    { "if works on a const arrow after destructured parameters", "typescript", "Constant", "f = ({\n  a,\n}: P) => {\n  BODY();\n};" },
+    { "if works on an arrow with an object return type", "typescript", "Constant", "f = (a: A): {\n  b: B;\n} => {\n  BODY();\n};" },
+    { "if works on a function expression with an object return type", "typescript", "Constant", "f = function (a: A): {\n  b: B;\n} {\n  BODY();\n};" },
+    { "if works on an arrow with an arrow as default value", "typescript", "Constant", "f = (a = () => {\n  b();\n}) => {\n  BODY();\n};" },
+    { "if works on a curried arrow", "typescript", "Constant", "f = ({\n  a,\n}) => ({\n  b,\n}) => {\n  BODY();\n};" },
+    { "if works on an arrow after type arguments with an arrow", "typescript", "Constant", "f = <T extends F<() => void>>(a: T) => {\n  BODY();\n};" },
+    { "if works on an arrow inside memo() with type arguments", "typescript", "Constant", "f = memo<(a: A) => B>(({\n  a,\n}) => {\n  BODY();\n});" },
+    { "if works on a function inside forwardRef()", "typescript", "Constant", "f = forwardRef(function F({\n  a,\n}, ref) {\n  BODY();\n});" },
+    { "if works on useCallback() with a cast after it", "typescript", "Constant", "f = useCallback(async () => {\n  BODY();\n}, [a]) as () => void;" },
+    { "if works on the last callback of a call", "typescript", "Constant", "f = createSelector((s) => s.a, (a) => {\n  BODY();\n});" },
+    { "if reads JSX text with an apostrophe after a brace", "typescriptreact", "Function", "function Card() {\n  BODY(<p>{u}'s {on && (<b>d'eux</b>\n    , BODY)}</p>);\n}" },
+    { "if reads JSX text with an apostrophe after an accent", "typescriptreact", "Function", "function Card() {\n  BODY(<p>café's {on && (<b>d'eux</b>\n    , BODY)}</p>);\n}" },
+    { "if reads JSX text with an apostrophe after the word case", "typescriptreact", "Function", "function Card() {\n  BODY(<p>The use case's {n > 1 ? 'a' : (\n    'b')} BODY</p>, BODY);\n}" },
+    { "if reads JSX text with an apostrophe after a closing tag", "typescriptreact", "Function", "function Card() {\n  BODY(<p><b>{u}</b>'s {n > 1 ? 'a' : (\n    'b')} BODY</p>, BODY);\n}" },
+    { "if reads JSX text with an apostrophe after a self-closing tag", "typescriptreact", "Function", "function Card() {\n  BODY(<p><Name user={u} />'s {n > 1 ? 'a' : (\n    'b')} BODY</p>, BODY);\n}" },
+    { "if works on useCallback() with type arguments on their own lines", "typescript", "Constant", "f = useCallback<\n  (v: V) => Promise<void>\n>(async (v) => {\n  BODY();\n}, [a]);" },
+    { "if reads JSX text with an apostrophe after a custom element", "typescriptreact", "Function", "function Card() {\n  BODY(<p><my-el>{u}</my-el>'s {n > 1 ? 'a' : (\n    'b')} BODY</p>, BODY);\n}" },
+    { "if reads JSX text with 's on its own line", "typescriptreact", "Function", "function Card() {\n  BODY(<p>BODY\n    's {n > 1 ? 'a' : (\n    'b')} BODY</p>, BODY);\n}" },
+    { "if reads JSX text that starts with return's", "typescriptreact", "Function", "function Card() {\n  BODY(<p>BODY\n    return's {ok ? 'BODY' : (\n    'b')} BODY</p>, BODY);\n}" },
+    { "if ignores a brace in a string right after return", "typescript", "Function", "function f() {\n  BODY();\n  return'{'; BODY\n}" },
+    { "if ignores a brace in a string right after else", "typescript", "Function", "function f() {\n  if (a) BODY();\n  else'{'; BODY\n}" },
+    { "if ignores a brace in a string right after typeof", "typescript", "Function", "function f() {\n  BODY();\n  typeof'{'; BODY\n}" },
+    { "if ignores a brace in a string right after in", "typescript", "Function", "function f() {\n  BODY('a')\n  in'{'; BODY\n}" },
+    { "if ignores a brace in a u character", "cpp", "Function", "int f() {\n    BODY(u'{');\n}" },
+    { "if ignores a brace in a U character", "cpp", "Function", "int f() {\n    BODY(U'}');\n    BODY();\n}" },
+    { "if ignores a brace in a u8 character", "cpp", "Function", "int f() {\n    BODY(u8'{');\n}" },
+    { "if reads a Rust escaped quote character", "rust", "Function", "fn f() {\n    BODY('\\\"', \"{\");\n}" },
+    { "if gives no body for an arrow with only a default value's body", "typescript", "Constant", "f = (a = () => {\n  b();\n}) => a;" },
+    { "if skips an object type in type arguments", "typescript", "Constant", "f = wrap<() => void, (b: B) => {\n  c: C;\n}>((a) => a);" },
+    { "if gives no body for a wrapped one-line function expression", "typescript", "Constant", "f = wrap(function ({\n  a,\n}) { return a; });" },
+    { "if reads JSX text with an apostrophe after case and before a tag", "typescriptreact", "Function", "function Card() {\n  BODY(<p>The use case's {on && (<b>d'</b>\n    , BODY)}</p>);\n}" },
+    { "if ignores a Python dict on the header line", "python", "Function", "def f(opts={\n    'a': 1,\n}):\n    return opts" },
+    { "if ignores a Lua table on the header line", "lua", "Function", "function m() return {\n    a = 1,\n} end" },
+    { "if ignores a Ruby hash on the header line", "ruby", "Method", "def f(opts = {\n  a: 1,\n})\n  opts\nend" },
+}) do
+    check_body(unpack(case))
+end
+for _, extension in ipairs({ "py", "lua", "rb" }) do
+    local unnamed = scratch_buffer("", { "f({", "  a", "})" })
+    vim.cmd("noautocmd file " .. vim.fn.tempname() .. "." .. extension)
+    check("if finds no body in a ." .. extension .. " file without a filetype", body(unnamed, { kind = "Function", start = 0, finish = 2, children = {} }, 0, "function") == "nil-nil")
+    vim.cmd("bwipeout!")
+end
+
+local values = scratch_buffer("typescript", {
+    "const map = new Map<string, () => void>();",
+    "export type Callback = () => void;",
+    "type = () => {};",
+    "const Row = memo<() => void>((props) => null);",
+})
+check("a => in a value's type argument is not a function", not textobjects.looks_like_function(values, variable(0, 0)))
+check("a type alias is not a function", not textobjects.looks_like_function(values, variable(1, 1)))
+check("a property named type can be a function", textobjects.looks_like_function(values, variable(2, 2)))
+check("an arrow inside memo() is a function", textobjects.looks_like_function(values, variable(3, 3)))
+vim.cmd("bwipeout!")
+
+-- Object properties, as tsserver nests them under the function and the constant that hold them.
+local members = scratch_buffer("typescript", { "const o = {", "  a: ({", "    b,", "  }) => b,", "  c: ({", "    d,", "  }) => {", "    d();", "  },", "};" })
+for _, case in ipairs({ { "Method", 1, 3, "nil-nil" }, { "Property", 1, 3, "nil-nil" }, { "Method", 4, 8, "7-7" }, { "Property", 4, 8, "7-7" } }) do
+    local kind, start, finish, want = unpack(case)
+    local member = { kind = kind, start = start, finish = finish, children = {} }
+    local got = body(members, { kind = "Constant", start = 0, finish = 9, children = { member } }, start, "function")
+    check("if on an object " .. kind:lower() .. " at line " .. start + 1 .. " gives " .. want, got == want, got)
+end
+vim.cmd("bwipeout!")
+local mocks = scratch_buffer("typescript", {
+    "beforeEach(async () => {",
+    "  const repo = {",
+    "    save: (() => {}) as any,",
+    "    create: vi",
+    "      .fn()",
+    "      .mockImplementation((dto) => Promise.resolve(dto)),",
+    "    ...pick((k) => k),",
+    "    list: [1],",
+    "  };",
+    "});",
+    "interface I {",
+    "  cb: () => void;",
+    "}",
+    "class A {",
+    "  cb: () => void;",
+    "}",
+    "type X = {",
+    "  cb: () => void;",
+    "};",
+})
+local function property(first, last)
+    return { kind = "Property", start = first, finish = last, children = {} }
+end
+local nested = {
+    { kind = "Function", start = 0, finish = 9, children = {
+        { kind = "Constant", start = 1, finish = 8, children = { property(2, 2), property(3, 5), property(6, 6), property(7, 7) } },
+    } },
+    { kind = "Interface", start = 10, finish = 12, children = { property(11, 11) } },
+    { kind = "Class", start = 13, finish = 15, children = { property(14, 14) } },
+    { kind = "Variable", start = 16, finish = 18, children = { property(17, 17) } },
+}
+for _, case in ipairs({
+    { "an object property with a cast arrow", 2, "2-2" },
+    { "an object property with a wrapped mock call", 3, "3-5" },
+    { "an object spread of a call with an arrow", 6, "6-6" },
+    { "an object property without a function", 7, "0-9" },
+    { "an interface member with a function type", 11, "none" },
+    { "a class member with a function type", 14, "none" },
+    { "a type alias member with a function type", 17, "none" },
+}) do
+    local start, finish = textobjects.find_range(mocks, nested, case[2], "function", false)
+    local got = start and start .. "-" .. finish or "none"
+    check("af on " .. case[1] .. " gives " .. case[3], got == case[3], got)
+end
+vim.cmd("bwipeout!")
+
+-- The parser build, with a stub installer and a temporary home that holds tree-sitter.
+local treesitter = lazy.plugins["nvim-treesitter"]
+local real_home, real_path = vim.env.HOME, vim.env.PATH
+local real_installer, real_config = package.loaded["nvim-treesitter"], package.loaded["nvim-treesitter.config"]
+local home = vim.fn.tempname()
+local parser_dir = home .. "/parser"
+vim.fn.mkdir(home .. "/.local/bin", "p")
+vim.fn.mkdir(parser_dir, "p")
+vim.fn.writefile({ "#!/bin/sh" }, home .. "/.local/bin/tree-sitter")
+vim.uv.fs_chmod(home .. "/.local/bin/tree-sitter", 493)
+package.loaded["nvim-treesitter.config"] = {
+    get_install_dir = function()
+        return parser_dir
+    end,
+}
+local function write_parser(name)
+    vim.fn.writefile({}, parser_dir .. "/" .. name .. ".so")
+end
+-- Runs the build; on_wait(languages) plays the installer.
+local function run_build(on_wait)
+    local call = {}
+    package.loaded["nvim-treesitter"] = {
+        install = function(languages, options)
+            call = { path = vim.env.PATH, languages = languages, force = options and options.force }
+            return {
+                wait = function()
+                    return on_wait(languages)
+                end,
+            }
+        end,
+    }
+    vim.env.PATH = "/nonexistent"
+    local ok, message = pcall(treesitter.build, treesitter)
+    return ok, tostring(message), call
+end
+vim.env.HOME = home
+local raised, raised_message = run_build(function()
+    error("install raised")
+end)
+check("PATH is restored when the install raises", vim.env.PATH == "/nonexistent", vim.env.PATH)
+check("an error in the install is passed on", not raised and raised_message:find("not built: .*install raised") ~= nil, raised_message)
+local incomplete, incomplete_message = run_build(function(languages)
+    for _, name in ipairs(languages) do
+        if name ~= "markdown_inline" then
+            write_parser(name)
+        end
+    end
+    return true
+end)
+check("a parser file that is still missing is an error", not incomplete and incomplete_message:find("not built: markdown_inline", 1, true) ~= nil, incomplete_message)
+package.loaded["nvim-treesitter.config"].get_install_dir = function()
+    error("no install folder")
+end
+local folderless, folderless_message = run_build(function() end)
+check("an error while listing the parsers says not built", not folderless and folderless_message:find("not built: .*no install folder") ~= nil, folderless_message)
+package.loaded["nvim-treesitter.config"].get_install_dir = function()
+    return parser_dir
+end
+local built, built_message, call = run_build(function(languages)
+    vim.iter(languages):each(write_parser)
+    return true
+end)
+check("only the missing parsers are built, by force", built and call.force == true and vim.deep_equal(call.languages, { "markdown_inline" }), built_message .. vim.inspect(call))
+check("the parser build looks in ~/.local/bin first", call.path == home .. "/.local/bin:/nonexistent", tostring(call.path))
+check("PATH is restored after the parser build", vim.env.PATH == "/nonexistent", vim.env.PATH)
+vim.fn.delete(parser_dir .. "/lua.so")
+vim.fn.delete(home .. "/.local/bin/tree-sitter")
+local toolless, toolless_message = run_build(function() end)
+check("a missing tree-sitter is an error", not toolless and toolless_message:find("not built: tree-sitter is not installed", 1, true) ~= nil, toolless_message)
+vim.env.HOME, vim.env.PATH = real_home, real_path
+package.loaded["nvim-treesitter"], package.loaded["nvim-treesitter.config"] = real_installer, real_config
+vim.fn.delete(home, "rf")
+check("nvim-treesitter changes nothing at startup", treesitter.init == nil)
+
+typescript = scratch_buffer("typescript", {})
+textobjects.symbols = function()
+    return { { kind = "Function", start = 0, finish = 2, children = {} } }
+end
+vim.api.nvim_buf_set_lines(typescript, 0, -1, false, { "function f()", "    return 1;", "" })
+vim.api.nvim_win_set_cursor(0, { 2, 4 })
+vim.cmd("messages clear")
+vim.cmd("normal dif")
+local no_body_line = vim.api.nvim_buf_get_lines(typescript, 1, 2, false)[1]
+local no_body_message = vim.api.nvim_exec2("messages", { output = true }).output
+check("dif on a function with no { } body cancels and says why", no_body_line == "    return 1;" and no_body_message:find("The function around the cursor has no multi-line { } body", 1, true) ~= nil, no_body_line .. " / " .. no_body_message)
 vim.cmd("bwipeout!")
 vim.cmd.buffer(bufnr)
 

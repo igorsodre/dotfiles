@@ -63,7 +63,7 @@ function stripTrailingCommas(text) {
 	return out;
 }
 
-function stripJsonComments(text) {
+function stripCommentsAndTrailingCommas(text) {
 	return stripTrailingCommas(stripComments(text));
 }
 
@@ -73,10 +73,11 @@ function launchPath(folder) {
 
 function readLaunch(folder) {
 	const file = launchPath(folder);
-	if (!fs.existsSync(file)) {
+	const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '') : '';
+	if (!stripComments(text).trim()) {
 		return { version: '0.2.0', configurations: [], compounds: [] };
 	}
-	const parsed = JSON.parse(stripJsonComments(fs.readFileSync(file, 'utf8')));
+	const parsed = JSON.parse(stripCommentsAndTrailingCommas(text));
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
 		throw new Error('launch.json does not contain an object');
 	}
@@ -90,7 +91,7 @@ function isObject(value) {
 }
 
 function git(folder, args) {
-	return childProcess.execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim();
+	return childProcess.execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).replace(/\r?\n$/, '');
 }
 
 function insideGitRepo(folder) {
@@ -123,8 +124,11 @@ function gitSucceeds(folder, args) {
 }
 
 // A launch.json written by this extension holds only entries that carry CONFIG_MARKER and no comments.
-function ownershipProblem(folder) {
+function ownershipProblem(workspaceFolder) {
+	const folder = realFolder(workspaceFolder);
 	const file = launchPath(folder);
+	if (isSymlink(path.dirname(file))) return '.vscode is a symbolic link';
+	if (isSymlink(file)) return '.vscode/launch.json is a symbolic link';
 	if (!fs.existsSync(file)) return undefined;
 	const text = fs.readFileSync(file, 'utf8');
 	let launch;
@@ -151,27 +155,57 @@ function ownershipProblem(folder) {
 	return undefined;
 }
 
+// git reports paths of the real folder, so a workspace opened through a link has to be resolved first.
+function realFolder(folder) {
+	try {
+		return fs.realpathSync(folder);
+	} catch {
+		return folder;
+	}
+}
+
+function isSymlink(file) {
+	try {
+		return fs.lstatSync(file).isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
+
+function escapeGitignore(text) {
+	return text.replace(/[[\]*?\\!#]/g, '\\$&');
+}
+
+// Returns a function that takes the added line out again, or undefined when the line was already there.
 function ensureGitExcluded(folder, info) {
-	const entry = `/${info.prefix}.vscode/launch.json`;
+	const entry = `/${escapeGitignore(info.prefix)}.vscode/launch.json`;
 	const excludeFile = path.join(info.gitDir, 'info', 'exclude');
 	fs.mkdirSync(path.dirname(excludeFile), { recursive: true });
-	const current = fs.existsSync(excludeFile) ? fs.readFileSync(excludeFile, 'utf8') : '';
-	if (current.split(/\r?\n/).includes(entry)) return;
+	const existed = fs.existsSync(excludeFile);
+	const current = existed ? fs.readFileSync(excludeFile, 'utf8') : '';
+	if (current.split(/\r?\n/).includes(entry)) return undefined;
 	const separator = current.length > 0 && !current.endsWith('\n') ? '\n' : '';
 	fs.appendFileSync(excludeFile, `${separator}${entry}\n`);
+	return function undo() {
+		if (existed) fs.writeFileSync(excludeFile, current);
+		else fs.rmSync(excludeFile, { force: true });
+	};
 }
 
 // Returns a reason string when launch.json cannot be used as private storage, otherwise undefined.
 // On success the file is listed in .git/info/exclude and git confirms that it ignores it.
-function prepareLaunchFile(folder) {
+function prepareLaunchFile(workspaceFolder) {
+	const folder = realFolder(workspaceFolder);
+	let undo;
 	const ownership = ownershipProblem(folder);
 	if (ownership) return ownership;
 	if (insideGitRepo(folder)) {
 		const info = gitInfo(folder);
 		if (!info) return 'git could not be run, so .vscode/launch.json cannot be hidden from git';
 		if (gitSucceeds(folder, ['ls-files', '--error-unmatch', LAUNCH_RELATIVE])) return '.vscode/launch.json is tracked by git';
-		ensureGitExcluded(folder, info);
+		undo = ensureGitExcluded(folder, info);
 		if (!gitSucceeds(folder, ['check-ignore', '-q', LAUNCH_RELATIVE])) {
+			if (undo) undo();
 			return 'a .gitignore rule keeps .vscode/launch.json visible to git';
 		}
 	}
@@ -179,6 +213,7 @@ function prepareLaunchFile(folder) {
 		fs.mkdirSync(path.join(folder, '.vscode'), { recursive: true });
 		fs.accessSync(path.join(folder, '.vscode'), fs.constants.W_OK);
 	} catch {
+		if (undo) undo();
 		return '.vscode is not writable';
 	}
 	return undefined;
@@ -212,4 +247,4 @@ function removeGroup(folder, name) {
 	writeLaunch(folder, launch);
 }
 
-module.exports = { readLaunch, prepareLaunchFile, ownershipProblem, writeGroup, removeGroup, stripJsonComments };
+module.exports = { readLaunch, prepareLaunchFile, ownershipProblem, writeGroup, removeGroup, stripCommentsAndTrailingCommas };

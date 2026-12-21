@@ -37,7 +37,7 @@
 				{ "command": "jbServices.debug", "when": "view == jbServices.tree && viewItem =~ /\\.(stopped|partial)$/", "group": "inline@1" },
 				{ "command": "jbServices.run", "when": "view == jbServices.tree && viewItem =~ /^(script|config)\\.stopped$/", "group": "inline@2" },
 				{ "command": "jbServices.restart", "when": "view == jbServices.tree && viewItem =~ /\\.(running|partial)$/", "group": "inline@1" },
-				{ "command": "jbServices.stop", "when": "view == jbServices.tree && viewItem =~ /\\.(running|partial)$/", "group": "inline@2" },
+				{ "command": "jbServices.stop", "when": "view == jbServices.tree && viewItem =~ /\\.(running|partial|starting)$/", "group": "inline@2" },
 				{ "command": "jbServices.deleteGroup", "when": "view == jbServices.tree && viewItem =~ /^group\\./", "group": "9_delete" }
 			]
 		}

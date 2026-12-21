@@ -1,25 +1,41 @@
+const path = require('path');
 const vscode = require('vscode');
-const { discoverPackages, detectPackageManager } = require('./lib/discovery');
+const { discoverPackages, noteSharedLocalUrls, detectPackageManager } = require('./lib/discovery');
 const { CONFIG_MARKER, scriptDebugConfig, groupCompound } = require('./lib/configs');
 const { readLaunch, prepareLaunchFile, ownershipProblem, writeGroup, removeGroup } = require('./lib/launchFile');
+const { createLifecycle } = require('./lib/lifecycle');
+const { resolveMember } = require('./lib/members');
+const { scriptKey, configKey, serviceKey, portsOfActiveApps, containsAny } = require('./lib/services');
+const { VITE_CONFIG_FILES } = require('./lib/viteConfig');
 
 const STORAGE_KEY = 'jbServices.groups';
 const STOP_TIMEOUT_MS = 10000;
+const WATCHED_FILES = ['package.json', 'pnpm-workspace.yaml', 'launch.json', ...VITE_CONFIG_FILES];
 
 function createState(context) {
-	return {
+	const state = {
 		context,
 		folders: [],
-		running: new Map(),
-		modes: new Map(),
-		starting: new Set(),
+		foldersWarned: new Set(),
 		emitter: new vscode.EventEmitter(),
 		output: vscode.window.createOutputChannel('Services')
 	};
+	state.lifecycle = createLifecycle({
+		start: ({ folder, config }, noDebug) => vscode.debug.startDebugging(folder, config, { noDebug: Boolean(noDebug) }),
+		stop: (session) => stopSession(state, session),
+		onChange: () => showChange(state),
+		stopTimeoutMs: STOP_TIMEOUT_MS
+	});
+	return state;
 }
 
-function sessionKey(folder, name) {
-	return `${folder ? folder.uri.toString() : ''}::${name}`;
+function stopSession(state, session) {
+	Promise.resolve(vscode.debug.stopDebugging(session)).catch((error) => state.output.appendLine(`Stop of "${session.name}" failed: ${error.message}`));
+}
+
+function showChange(state) {
+	state.emitter.fire();
+	updateStatusBar(state);
 }
 
 function storedGroups(state, folder) {
@@ -33,30 +49,34 @@ async function saveStoredGroups(state, folder, groups) {
 	await state.context.workspaceState.update(STORAGE_KEY, all);
 }
 
-function memberName(member) {
-	if (typeof member === 'string') return member;
-	return member && typeof member.name === 'string' ? member.name : undefined;
+function warnLaunchError(state, folder) {
+	const key = folder.uri.toString();
+	if (state.foldersWarned.has(key)) return;
+	state.foldersWarned.add(key);
+	vscode.window.showWarningMessage(`Services: .vscode/launch.json in ${folder.name} could not be read, so its configurations are not listed.`, 'Show log').then((choice) => {
+		if (choice) state.output.show();
+	});
 }
 
 function loadFolder(state, folder) {
 	const root = folder.uri.fsPath;
-	const packageManager = detectPackageManager(root);
-	const packages = discoverPackages(root);
+	const errors = [];
+	let packageManager = 'npm';
+	let packages = [];
+	const packageDirs = [];
+	try {
+		packageManager = detectPackageManager(root);
+		packages = discoverPackages(root, errors, packageDirs);
+	} catch (error) {
+		errors.push(`Package scripts could not be read: ${error.message}`);
+	}
 	let launch = { configurations: [], compounds: [] };
 	try {
 		launch = readLaunch(root);
+		state.foldersWarned.delete(folder.uri.toString());
 	} catch (error) {
-		state.output.appendLine(`Could not read ${root}/.vscode/launch.json: ${error.message}`);
-		vscode.window.showWarningMessage(`Services: .vscode/launch.json in ${folder.name} could not be read, so its configurations are not listed.`, 'Show log').then((choice) => {
-			if (choice) state.output.show();
-		});
-	}
-	const scripts = [];
-	for (const pkg of packages) {
-		for (const entry of pkg.scripts) {
-			const config = scriptDebugConfig(pkg, entry, packageManager);
-			scripts.push({ kind: 'script', folder, pkg, entry, name: config.name, config, id: `script::${pkg.dir}::${entry.script}` });
-		}
+		errors.push(`.vscode/launch.json could not be read: ${error.message}`);
+		warnLaunchError(state, folder);
 	}
 	const launchGroups = launch.compounds
 		.filter((compound) => typeof compound.name === 'string')
@@ -64,7 +84,7 @@ function loadFolder(state, folder) {
 			kind: 'group',
 			folder,
 			name: compound.name,
-			members: (Array.isArray(compound.configurations) ? compound.configurations : []).map(memberName).filter(Boolean),
+			members: Array.isArray(compound.configurations) ? compound.configurations : [],
 			source: 'launch',
 			ownGroup: Boolean(compound[CONFIG_MARKER]),
 			id: `launch-group::${index}::${compound.name}`
@@ -73,23 +93,60 @@ function loadFolder(state, folder) {
 		...launchGroups,
 		...storedGroups(state, folder).map((group) => ({ kind: 'group', folder, name: group.name, members: group.members, source: 'storage', ownGroup: true, id: `stored-group::${group.name}` }))
 	];
-	const configs = launch.configurations
-		.filter((config) => !config[CONFIG_MARKER] && typeof config.name === 'string')
-		.map((config, index) => ({ kind: 'config', folder, name: config.name, id: `config::${index}::${config.name}` }));
-	return { folder, packages, scripts, groups, configs };
+	const named = launch.configurations.filter((config) => typeof config.name === 'string');
+	const configs = named
+		.filter((config) => !config[CONFIG_MARKER])
+		.map((config, index) => ({ kind: 'config', folder, name: config.name, key: configKey(folder, config.name), id: `config::${index}::${config.name}` }));
+	return { folder, packages, packageManager, watchedDirs: [...packageDirs, path.join(root, '.vscode')], scripts: [], groups, configs, errors, launchNames: named.map((config) => config.name), ownConfigurations: named.filter((config) => config[CONFIG_MARKER]) };
+}
+
+function addScripts(entry) {
+	const { folder, packages, packageManager } = entry;
+	entry.scripts = packages.flatMap((pkg) =>
+		pkg.scripts.map((script) => {
+			const config = scriptDebugConfig(pkg, script, packageManager);
+			return { kind: 'script', folder, pkg, entry: script, packageManager, name: config.name, config, key: scriptKey(folder, pkg.dir, script.script), id: `script::${pkg.dir}::${script.script}` };
+		})
+	);
+}
+
+function withKey(entries, ref) {
+	const { scripts } = entries.find((entry) => entry.folder === ref.folder);
+	return { ...ref, key: serviceKey(ref.folder, scripts, ref.name) };
+}
+
+function resolveGroupMembers(entries) {
+	for (const entry of entries) {
+		for (const group of entry.groups) {
+			group.members = group.members
+				.map((member) => resolveMember(entries, entry, member, group.ownGroup))
+				.filter(Boolean)
+				.map((ref) => withKey(entries, ref));
+		}
+	}
+}
+
+function logNewErrors(state, entry) {
+	const previous = folderEntryOf(state, entry.folder);
+	entry.errors
+		.filter((message) => !previous || !previous.errors.includes(message))
+		.forEach((message) => state.output.appendLine(`${entry.folder.uri.fsPath}: ${message}`));
 }
 
 function refresh(state) {
-	state.folders = (vscode.workspace.workspaceFolders || []).map((folder) => {
+	const entries = (vscode.workspace.workspaceFolders || []).map((folder) => {
 		try {
 			return loadFolder(state, folder);
 		} catch (error) {
-			state.output.appendLine(`Could not load ${folder.uri.fsPath}: ${error.stack || error}`);
-			return { folder, packages: [], scripts: [], groups: [], configs: [] };
+			return { folder, packages: [], watchedDirs: [], scripts: [], groups: [], configs: [], errors: [`Could not load this folder: ${error.message}`], launchNames: [], ownConfigurations: [] };
 		}
 	});
-	state.emitter.fire();
-	updateStatusBar(state);
+	noteSharedLocalUrls(entries.flatMap((entry) => entry.packages));
+	entries.forEach(addScripts);
+	resolveGroupMembers(entries);
+	entries.forEach((entry) => logNewErrors(state, entry));
+	state.folders = entries;
+	showChange(state);
 }
 
 function allItems(state) {
@@ -100,13 +157,30 @@ function findItem(state, name) {
 	return allItems(state).find((item) => item.name === name);
 }
 
+function requireItem(state, name) {
+	const item = findItem(state, name);
+	if (!item) throw new Error(`Services has no script, configuration or group named "${name}".`);
+	return item;
+}
+
+function targetsOf(item) {
+	return item.kind === 'group' ? item.members : [item];
+}
+
 function memberKeys(item) {
-	const names = item.kind === 'group' ? item.members : [item.name];
-	return names.map((name) => sessionKey(item.folder, name));
+	return targetsOf(item).map((ref) => ref.key);
+}
+
+function isBusy(state, ref) {
+	return state.lifecycle.isBusy(ref.key);
 }
 
 function runningCount(state, item) {
-	return memberKeys(item).filter((key) => state.running.has(key)).length;
+	return memberKeys(item).filter(state.lifecycle.isRunning).length;
+}
+
+function startingCount(state, item) {
+	return memberKeys(item).filter(state.lifecycle.isStarting).length;
 }
 
 function isRunning(state, item) {
@@ -117,9 +191,26 @@ function folderEntryOf(state, folder) {
 	return state.folders.find((entry) => entry.folder.uri.toString() === folder.uri.toString());
 }
 
-function memberConfig(state, folderEntry, name) {
+function allScripts(state) {
+	return state.folders.flatMap((entry) => entry.scripts);
+}
+
+function scriptConfigOf(state, folder, name) {
+	const folderEntry = folderEntryOf(state, folder);
 	const script = folderEntry && folderEntry.scripts.find((item) => item.name === name);
 	return script ? script.config : undefined;
+}
+
+function targetOf(state, ref) {
+	const script = allScripts(state).find((item) => item.key === ref.key);
+	if (!script) return { folder: ref.folder, config: ref.name };
+	const otherPorts = portsOfActiveApps(allScripts(state), (key) => key !== script.key && state.lifecycle.isActive(key));
+	return { folder: ref.folder, config: scriptDebugConfig(script.pkg, script.entry, script.packageManager, otherPorts) };
+}
+
+function hasLaunchConfig(state, folder, name) {
+	const folderEntry = folderEntryOf(state, folder);
+	return Boolean(folderEntry) && folderEntry.configs.some((config) => config.name === name);
 }
 
 function reportStartFailure(state, item, reason) {
@@ -129,50 +220,26 @@ function reportStartFailure(state, item, reason) {
 	});
 }
 
-async function startOne(state, folder, target, name, noDebug) {
-	const key = sessionKey(folder, name);
-	if (state.running.has(key) || state.starting.has(key)) {
-		vscode.window.showInformationMessage(`"${name}" is already running.`);
-		return true;
-	}
-	state.starting.add(key);
-	try {
-		return await vscode.debug.startDebugging(folder, target, { noDebug: Boolean(noDebug) });
-	} finally {
-		state.starting.delete(key);
-	}
-}
-
-function startTarget(state, item, name) {
-	return memberConfig(state, folderEntryOf(state, item.folder), name) || name;
-}
-
-async function startMembers(state, item, names, noDebugOf) {
-	let started = true;
-	for (const name of names) {
-		started = (await startOne(state, item.folder, startTarget(state, item, name), name, noDebugOf(name))) && started;
-	}
-	return started;
+function isMissing(state, ref) {
+	return !scriptConfigOf(state, ref.folder, ref.name) && !hasLaunchConfig(state, ref.folder, ref.name);
 }
 
 async function startItem(state, item, noDebug) {
+	const { lifecycle } = state;
 	try {
-		let started;
-		const runningMembers = item.kind === 'group' ? item.members.filter((name) => state.running.has(sessionKey(item.folder, name))) : [];
-		if (runningMembers.length) {
-			started = await startMembers(state, item, item.members.filter((name) => !runningMembers.includes(name)), () => noDebug);
-		} else if (item.kind === 'script') {
-			started = await startOne(state, item.folder, item.config, item.name, noDebug);
-		} else if (item.kind === 'config' || (item.kind === 'group' && !item.ownGroup)) {
-			started = await vscode.debug.startDebugging(item.folder, item.name, { noDebug: Boolean(noDebug) });
-		} else {
-			const folderEntry = folderEntryOf(state, item.folder);
-			const missing = item.members.filter((member) => !memberConfig(state, folderEntry, member) && !folderEntry.configs.some((config) => config.name === member));
-			if (missing.length) {
-				reportStartFailure(state, item, `These members no longer exist: ${missing.join(', ')}.`);
-			}
-			started = await startMembers(state, item, item.members.filter((name) => !missing.includes(name)), () => noDebug);
+		const missing = item.kind === 'group' && item.ownGroup ? item.members.filter((ref) => isMissing(state, ref)) : [];
+		if (missing.length) {
+			reportStartFailure(state, item, `These members no longer exist: ${missing.map((ref) => ref.name).join(', ')}.`);
 		}
+		const present = targetsOf(item).filter((ref) => !missing.includes(ref));
+		const resumed = lifecycle.resume(present.map((ref) => ref.key));
+		const idle = present.filter((ref) => !isBusy(state, ref));
+		if (present.length && !idle.length && !resumed) vscode.window.showInformationMessage(`"${item.name}" is already running or starting.`);
+		const isUserCompound = item.kind === 'group' && !item.ownGroup;
+		const started = isUserCompound && idle.length === present.length
+			? await lifecycle.startTogether(present, { folder: item.folder, config: item.name }, noDebug)
+			: await lifecycle.startEach(idle, (ref) => targetOf(state, ref), () => noDebug);
+		if (started && missing.length) return false;
 		if (!started) {
 			reportStartFailure(state, item, 'VS Code did not start the debug session (a pre-launch task failed or the start was cancelled).');
 		}
@@ -184,58 +251,35 @@ async function startItem(state, item, noDebug) {
 	}
 }
 
-function sessionsOf(state, item) {
-	return memberKeys(item).map((key) => state.running.get(key)).filter(Boolean);
-}
-
-function waitForTermination(session) {
-	return new Promise((resolve) => {
-		const subscription = vscode.debug.onDidTerminateDebugSession((ended) => {
-			if (ended.id === session.id) finish();
-		});
-		const timer = setTimeout(finish, STOP_TIMEOUT_MS);
-		function finish() {
-			clearTimeout(timer);
-			subscription.dispose();
-			resolve();
-		}
-	});
-}
-
-async function stopItem(state, item) {
-	const sessions = sessionsOf(state, item);
-	await Promise.all(
-		sessions.map((session) => {
-			const ended = waitForTermination(session);
-			Promise.resolve(vscode.debug.stopDebugging(session)).catch((error) => state.output.appendLine(`Stop of "${session.name}" failed: ${error.message}`));
-			return ended;
-		})
-	);
+function stopItem(state, item) {
+	return state.lifecycle.stopServices(memberKeys(item));
 }
 
 async function restartItem(state, item) {
-	const names = item.kind === 'group' ? item.members : [item.name];
-	const previous = names.filter((name) => state.running.has(sessionKey(item.folder, name)));
+	const previous = targetsOf(item).filter((ref) => state.lifecycle.isRunning(ref.key));
 	if (!previous.length) {
 		return startItem(state, item, false);
 	}
-	const modes = new Map(previous.map((name) => [name, Boolean(state.modes.get(sessionKey(item.folder, name)))]));
-	await stopItem(state, item);
-	const stillRunning = previous.filter((name) => state.running.has(sessionKey(item.folder, name)));
-	if (stillRunning.length) {
-		vscode.window.showWarningMessage(`Not restarted: ${stillRunning.join(', ')} did not stop within ${STOP_TIMEOUT_MS / 1000} seconds.`);
+	try {
+		const { stuck, started } = await state.lifecycle.restart(previous, (ref) => targetOf(state, ref));
+		if (stuck.length) {
+			vscode.window.showWarningMessage(`Not restarted: ${stuck.map((ref) => ref.name).join(', ')} did not stop within ${STOP_TIMEOUT_MS / 1000} seconds.`);
+		} else if (!started) {
+			reportStartFailure(state, item, 'It stopped, but VS Code did not start it again (a pre-launch task failed or the start was cancelled).');
+		}
+		return started;
+	} catch (error) {
+		reportStartFailure(state, item, `It stopped, but starting it again failed: ${error.message}`);
 		return false;
 	}
-	return startMembers(state, item, previous, (name) => modes.get(name));
 }
 
 async function createGroup(state, folder, name, memberNames) {
-	const folderEntry = folderEntryOf(state, folder);
 	let blocker;
 	try {
 		blocker = prepareLaunchFile(folder.uri.fsPath);
 		if (!blocker) {
-			const configs = memberNames.map((member) => memberConfig(state, folderEntry, member)).filter(Boolean);
+			const configs = memberNames.map((member) => scriptConfigOf(state, folder, member)).filter(Boolean);
 			writeGroup(folder.uri.fsPath, groupCompound(name, memberNames), configs);
 		}
 	} catch (error) {
@@ -269,6 +313,7 @@ async function deleteGroup(state, item) {
 }
 
 function itemIcon(state, item) {
+	if (startingCount(state, item)) return new vscode.ThemeIcon('loading~spin');
 	if (item.kind === 'group') return new vscode.ThemeIcon('layers', isRunning(state, item) ? new vscode.ThemeColor('debugIcon.startForeground') : undefined);
 	return isRunning(state, item)
 		? new vscode.ThemeIcon('circle-filled', new vscode.ThemeColor('debugIcon.startForeground'))
@@ -281,6 +326,14 @@ function contextKind(item) {
 }
 
 function treeItem(state, node) {
+	if (node.kind === 'error') {
+		const item = new vscode.TreeItem(node.label, vscode.TreeItemCollapsibleState.None);
+		item.id = node.id;
+		item.iconPath = new vscode.ThemeIcon('error', new vscode.ThemeColor('errorForeground'));
+		item.tooltip = `${node.label}\nThe Services log has the details.`;
+		item.contextValue = 'error';
+		return item;
+	}
 	if (node.kind === 'folder' || node.kind === 'section' || node.kind === 'package') {
 		const item = new vscode.TreeItem(node.label, vscode.TreeItemCollapsibleState.Expanded);
 		item.id = node.id;
@@ -293,12 +346,13 @@ function treeItem(state, node) {
 	item.id = `${node.folder.uri.toString()}::${node.id}`;
 	item.iconPath = itemIcon(state, node);
 	const count = runningCount(state, node);
-	const total = node.kind === 'group' ? node.members.length : 1;
-	const status = count === 0 ? 'stopped' : count < total ? 'partial' : 'running';
+	const starting = startingCount(state, node);
+	const total = targetsOf(node).length;
+	const status = count === 0 ? (starting ? 'starting' : 'stopped') : count < total ? 'partial' : 'running';
 	item.contextValue = `${contextKind(node)}.${status}`;
 	if (node.kind === 'group') {
-		item.description = `${count}/${node.members.length} running${node.source === 'storage' ? ' · stored in VS Code' : ''}`;
-		item.tooltip = node.members.join('\n');
+		item.description = `${starting ? 'starting · ' : ''}${count}/${total} running${node.source === 'storage' ? ' · stored in VS Code' : ''}`;
+		item.tooltip = node.members.map((ref) => (ref.folder === node.folder ? ref.name : `${ref.name} (${ref.folder.name})`)).join('\n');
 	} else if (node.kind === 'script') {
 		item.description = node.entry.command;
 		item.tooltip = node.config.command;
@@ -323,6 +377,7 @@ function children(state, node) {
 function folderChildren(entry) {
 	const nodes = [];
 	const base = entry.folder.uri.toString();
+	(entry.errors || []).forEach((message, index) => nodes.push({ kind: 'error', id: `${base}::error::${index}`, label: message }));
 	if (entry.groups.length) nodes.push({ kind: 'section', id: `${base}::groups`, label: 'Groups', items: entry.groups });
 	for (const pkg of entry.packages) {
 		const items = entry.scripts.filter((script) => script.pkg === pkg);
@@ -332,13 +387,18 @@ function folderChildren(entry) {
 	return nodes;
 }
 
-function knownSessionNames(state) {
-	const known = new Set(allItems(state).filter((item) => item.kind !== 'group').map((item) => sessionKey(item.folder, item.name)));
-	return [...state.running.keys()].filter((key) => known.has(key)).map((key) => state.running.get(key).name);
+function runningServices(state) {
+	return allItems(state).filter((item) => item.kind !== 'group' && state.lifecycle.isRunning(item.key));
 }
 
 function updateStatusBar(state) {
-	const names = knownSessionNames(state);
+	state.statusBarVisible = allItems(state).length > 0;
+	if (!state.statusBarVisible) {
+		state.statusBar.hide();
+		return;
+	}
+	state.statusBar.show();
+	const names = runningServices(state).map((item) => item.name);
 	state.statusBar.text = names.length ? `$(debug-alt) ${names.length} running` : '$(debug-alt) Services';
 	state.statusBar.tooltip = names.length ? names.join('\n') : 'Pick a service to debug';
 }
@@ -347,19 +407,28 @@ function updateView(state) {
 	if (!state.view) return;
 	if (!(vscode.workspace.workspaceFolders || []).length) {
 		state.view.message = 'Open a folder to see its services.';
-	} else if (!allItems(state).length) {
+	} else if (!allItems(state).length && !state.folders.some((entry) => entry.errors.length)) {
 		state.view.message = 'No package scripts or launch configurations found.';
 	} else {
 		state.view.message = undefined;
 	}
 }
 
-async function pickItem(state, placeHolder, filter) {
+function pickerIcon(state, item) {
+	if (startingCount(state, item)) return '$(loading~spin)';
+	return isRunning(state, item) ? '$(circle-filled)' : '$(circle-outline)';
+}
+
+async function pickItem(state, placeHolder, filter, emptyMessage) {
 	const items = allItems(state).filter(filter || (() => true));
+	if (!items.length) {
+		vscode.window.showInformationMessage(allItems(state).length ? emptyMessage : 'Services has no scripts or launch configurations here.');
+		return undefined;
+	}
 	const multi = state.folders.length > 1;
 	const picked = await vscode.window.showQuickPick(
 		items.map((item) => ({
-			label: `${isRunning(state, item) ? '$(circle-filled)' : '$(circle-outline)'} ${item.name}`,
+			label: `${pickerIcon(state, item)} ${item.name}`,
 			description: [multi ? item.folder.name : '', item.kind === 'group' ? 'group' : item.kind === 'config' ? 'launch.json' : item.entry.command].filter(Boolean).join(' · '),
 			item
 		})),
@@ -403,48 +472,57 @@ async function newGroupFlow(state) {
 	}
 }
 
+function keyOfSession(state, session) {
+	const folder = session.workspaceFolder;
+	const starting = state.lifecycle.startingRefs().find((ref) => ref.name === session.name && folder && ref.folder.uri.toString() === folder.uri.toString());
+	if (starting) return starting.key;
+	const folderEntry = folder && folderEntryOf(state, folder);
+	return serviceKey(folder, folderEntry ? folderEntry.scripts : [], session.name, session.configuration);
+}
+
 function trackSessions(state, context) {
 	context.subscriptions.push(
 		vscode.debug.onDidStartDebugSession((session) => {
 			if (session.parentSession) return;
-			const key = sessionKey(session.workspaceFolder, session.name);
-			state.running.set(key, session);
-			state.modes.set(key, Boolean(session.configuration && session.configuration.noDebug));
-			state.emitter.fire();
-			updateStatusBar(state);
+			state.lifecycle.sessionStarted(keyOfSession(state, session), session, Boolean(session.configuration && session.configuration.noDebug));
 		}),
-		vscode.debug.onDidTerminateDebugSession((session) => {
-			const key = sessionKey(session.workspaceFolder, session.name);
-			if (state.running.get(key) === session) {
-				state.running.delete(key);
-				state.modes.delete(key);
-				state.emitter.fire();
-				updateStatusBar(state);
-			}
-		})
+		vscode.debug.onDidTerminateDebugSession((session) => state.lifecycle.sessionEnded(session))
 	);
 }
 
-function stopAll() {
+function stopAll(state) {
+	state.lifecycle.cancel();
 	return vscode.debug.stopDebugging();
 }
 
 function registerCommands(state, context) {
-	function withItem(handler) {
+	function canStart(item) {
+		return targetsOf(item).some((ref) => !isBusy(state, ref));
+	}
+	function canRestart(item) {
+		return isRunning(state, item);
+	}
+	function canStop(item) {
+		return targetsOf(item).some((ref) => isBusy(state, ref));
+	}
+	function isGroup(item) {
+		return item.kind === 'group';
+	}
+	function withItem(handler, placeHolder, filter, emptyMessage) {
 		return async (node) => {
-			const item = node || (await pickItem(state, 'Pick a service'));
+			const item = node || (await pickItem(state, placeHolder, filter, emptyMessage));
 			if (item) return handler(item);
 		};
 	}
 	const commands = {
 		'jbServices.refresh': () => refresh(state),
-		'jbServices.debug': withItem((item) => startItem(state, item, false)),
-		'jbServices.run': withItem((item) => startItem(state, item, true)),
-		'jbServices.stop': withItem((item) => stopItem(state, item)),
-		'jbServices.restart': withItem((item) => restartItem(state, item)),
-		'jbServices.stopAll': stopAll,
+		'jbServices.debug': withItem((item) => startItem(state, item, false), 'Debug a service', canStart, 'Every service is already running or starting.'),
+		'jbServices.run': withItem((item) => startItem(state, item, true), 'Run a service without debugging', canStart, 'Every service is already running or starting.'),
+		'jbServices.stop': withItem((item) => stopItem(state, item), 'Stop a service', canStop, 'No service is running.'),
+		'jbServices.restart': withItem((item) => restartItem(state, item), 'Restart a service', canRestart, 'No service is running.'),
+		'jbServices.stopAll': () => stopAll(state),
 		'jbServices.newGroup': () => newGroupFlow(state),
-		'jbServices.deleteGroup': withItem((item) => item.kind === 'group' && deleteGroup(state, item)),
+		'jbServices.deleteGroup': withItem((item) => isGroup(item) && deleteGroup(state, item), 'Delete a group', isGroup, 'There are no groups.'),
 		'jbServices.focusCallStack': () => vscode.commands.executeCommand('workbench.debug.action.focusCallStackView'),
 		'jbServices.pick': async () => {
 			const item = await pickItem(state, 'Debug a service');
@@ -463,18 +541,22 @@ function watchFiles(state, context) {
 		clearTimeout(timer);
 		timer = setTimeout(() => refresh(state), 500);
 	}
-	const watcher = vscode.workspace.createFileSystemWatcher('**/{package.json,pnpm-workspace.yaml,launch.json}');
+	const watcher = vscode.workspace.createFileSystemWatcher(`**/{${WATCHED_FILES.join(',')}}`);
 	watcher.onDidChange(schedule);
 	watcher.onDidCreate(schedule);
 	watcher.onDidDelete(schedule);
-	context.subscriptions.push(watcher, vscode.workspace.onDidChangeWorkspaceFolders(() => schedule()), { dispose: () => clearTimeout(timer) });
+	const deletions = vscode.workspace.createFileSystemWatcher('**/*', true, true, false);
+	// Deleting a folder is one event for the folder, without events for the files in it.
+	deletions.onDidDelete((uri) => {
+		if (containsAny(uri.fsPath, state.folders.flatMap((entry) => entry.watchedDirs))) schedule(uri);
+	});
+	context.subscriptions.push(watcher, deletions, vscode.workspace.onDidChangeWorkspaceFolders(() => schedule()), { dispose: () => clearTimeout(timer) });
 }
 
 function activate(context) {
 	const state = createState(context);
 	state.statusBar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
 	state.statusBar.command = 'jbServices.pick';
-	state.statusBar.show();
 	const provider = {
 		onDidChangeTreeData: state.emitter.event,
 		getTreeItem: (node) => treeItem(state, node),
@@ -489,17 +571,22 @@ function activate(context) {
 
 	return {
 		refresh: () => refresh(state),
-		items: () => allItems(state).map((item) => ({ kind: item.kind, name: item.name, source: item.source, config: item.config })),
-		start: (name, noDebug) => startItem(state, findItem(state, name), noDebug),
-		stop: (name) => stopItem(state, findItem(state, name)),
+		items: () => allItems(state).map((item) => ({ kind: item.kind, name: item.name, config: item.config })),
+		start: async (name, noDebug) => startItem(state, requireItem(state, name), noDebug),
+		stop: async (name) => stopItem(state, requireItem(state, name)),
 		stopAll: () => vscode.commands.executeCommand('jbServices.stopAll'),
-		restart: (name) => restartItem(state, findItem(state, name)),
-		createGroup: (name, members, folder) => createGroup(state, folder || vscode.workspace.workspaceFolders[0], name, members),
-		deleteGroup: (name) => deleteGroup(state, findItem(state, name)),
-		runningNames: () => knownSessionNames(state),
-		runningModes: () => Object.fromEntries([...state.running.keys()].map((key) => [state.running.get(key).name, Boolean(state.modes.get(key))])),
+		restart: async (name) => restartItem(state, requireItem(state, name)),
+		createGroup: (name, members) => createGroup(state, vscode.workspace.workspaceFolders[0], name, members),
+		deleteGroup: async (name) => deleteGroup(state, requireItem(state, name)),
+		runningNames: () => runningServices(state).map((item) => item.name),
+		runningModes: () => Object.fromEntries(runningServices(state).map((item) => [item.name, state.lifecycle.noDebugOf(item.key)])),
+		sessionId: (name) => {
+			const service = runningServices(state).find((item) => item.name === name);
+			return service ? state.lifecycle.sessionOf(service.key).id : undefined;
+		},
+		errors: () => state.folders.flatMap((entry) => entry.errors),
 		statusBarText: () => state.statusBar.text,
-		viewMessage: () => state.view.message
+		statusBarVisible: () => state.statusBarVisible
 	};
 }
 
