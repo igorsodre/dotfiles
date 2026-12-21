@@ -1,0 +1,66 @@
+# dotfiles
+
+Sets up a new Linux or macOS machine for development (TypeScript, C#, Rust, Python, Go) with one command.
+
+## New machine
+
+```bash
+git clone <this repo> ~/Documents/Projects/dotfiles
+cd ~/Documents/Projects/dotfiles
+./setup.sh
+```
+
+Run it as your own user, without `sudo`. It asks for your password once. Running it again is safe: steps that are
+already done print `ok` and change nothing.
+
+Supported systems: Arch and EndeavourOS, Debian and Ubuntu (26.04 LTS), Fedora, openSUSE Tumbleweed, and macOS.
+
+At the end it prints a summary:
+
+- the result of each step;
+- the last lines of each failed step;
+- what to do by hand, and whether to log out or reboot;
+- the path of the full log in `~/.local/state/dotfiles/`.
+
+When a step fails, paste the summary into a new Claude Code session.
+
+## Options
+
+```bash
+./setup.sh --list               # the steps for this system
+./setup.sh --only shell,git     # run only these steps
+./setup.sh --skip kde-look      # run all steps except these
+./setup.sh --dry-run            # print what would change, change nothing
+./setup.sh --tuxedo             # also install the TUXEDO laptop drivers (Arch)
+./setup.sh cleanup              # remove old themes, fonts and samba from this PC, after asking
+./setup.sh vm-share <vm>        # share ~/Shared with a libvirt VM (docs/windows-vm.md)
+```
+
+## Steps
+
+| step | what it does |
+|---|---|
+| system | sudo timeout, package manager settings, extra repositories (VS Code, Brave, Mozilla), AUR helper on Arch |
+| packages | the packages in `setup/packages.txt` for this distro |
+| homebrew, brewfile | macOS: Homebrew and `setup/Brewfile` |
+| devtools | mise (Node, pnpm, .NET 10, Go, Java from `config/mise/config.toml`), rustup, uv, and their tools |
+| asdf-migrate | moves from asdf to mise and rustup, then removes asdf after asking |
+| shell | oh-my-zsh, its plugins, powerlevel10k, links to `.zshrc`, `.p10k.zsh`, lsd settings, zsh as the login shell |
+| git | git defaults and delta |
+| editor | VS Code and Neovim (`vscode/install.sh`, see `vscode/README.md`) |
+| services | Docker, libvirt, Bluetooth, ssh-agent (Linux) |
+| kde-look, kde-panel | the Plasma look (`docs/kde-setup.md`) |
+| mac-apps, mac-defaults | CopyQ, LinearMouse, Ghostty, Colima, Caps Lock, macOS settings (`docs/mac-setup.md`) |
+
+## Shell
+
+`.zshrc` works on Linux and macOS. Functions are in `zsh/functions.zsh`: `doupgrade`, `docker-clean`, `docker-nuke`,
+`git-hide`, `git-unhide`, `git-hidden`, `clean-build-dirs`, `gateway-ip`, `kvm-nested`, and `find <text>` to search
+file names. `LS`, `LL`, `LA`, `LST` and `LAT` list files with lsd. Other notes are in `docs/notes.md`.
+
+## Tests
+
+```bash
+setup/test/containers.sh            # runs setup.sh in Arch, Ubuntu, Fedora and openSUSE containers (needs Docker)
+vscode/test.sh                      # the editor setup
+```

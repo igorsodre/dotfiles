@@ -1,0 +1,54 @@
+# KDE Plasma setup
+
+`./setup.sh` sets most of the look with commands (the `kde-look` and `kde-panel` steps):
+
+- global theme Orchis-dark, colours OrchisDark, Plasma style Orchis-dark;
+- application style Kvantum with the Orchis-dark Kvantum theme;
+- window decoration Orchis-dark_Nvidia, icons Magna-Dark-Icons, cursor Adwaita, splash Sweet-Mars;
+- task switcher "Thumbnail Grid", no hot corner for Overview;
+- keyboard layout Portuguese (Brazil), Caps Lock as Escape, key repeat delay 200 ms and rate 40/s;
+- start with an empty session, lock screen grace period 30 s, desktop and lock screen wallpapers;
+- global shortcuts: CopyQ on Meta+V, Spectacle region capture on Print, KRunner on Alt+F2, and the others in `setup/steps/kde.sh`;
+- Konsole: the Sodre profile with the MonaLisa colours and its background picture;
+- the bottom panel, built once by `setup/kde/panel.js` after you log in to Plasma.
+
+The settings below have no stable command, so set them in System Settings.
+
+## Panel (if it was not built)
+
+The panel step needs a running Plasma session. After your first login, run:
+
+```bash
+./setup.sh --only kde-panel
+```
+
+It replaces the default panel once. To build it again, remove the panel, add an empty one, and run the step again.
+
+## Tiling layout (25% / 50% / 25%)
+
+1. Press Meta+T to open the tile editor.
+2. Choose the three-column layout, then drag the borders so the columns are about 25%, 50% and 25% wide.
+3. Set the padding to 4 px.
+4. Press Escape. Hold Shift while you drag a window to drop it into a tile.
+
+Do this once on each screen.
+
+## Mouse acceleration (flat)
+
+1. System Settings > Mouse & Touchpad > Mouse.
+2. Pick the mouse in the device list.
+3. Set "Pointer acceleration" to "None".
+
+On Wayland the setting is stored per device, so set it again for a new mouse.
+
+## Login screen (SDDM)
+
+1. System Settings > Colors & Themes > Login Screen (SDDM).
+2. Pick the theme, then "Change Background" to choose a picture from `~/Pictures/Wallpapers`.
+3. Click "Apply" and enter your password.
+
+## Check the result
+
+- Open a new Konsole window: it uses the Sodre profile, the MonaLisa colours and the background picture.
+- Press Meta+V: CopyQ opens. Press Print: Spectacle asks for a region.
+- Press Alt+Tab: the switcher shows a grid of thumbnails.
