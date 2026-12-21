@@ -1,0 +1,139 @@
+# Shell functions, loaded by .zshrc on Linux and macOS.
+
+_confirm() {
+	local reply
+	read -r "reply?$1 [y/N] "
+	[[ $reply == [yY]* ]]
+}
+
+# With one argument that is not a path or an option, searches file names under . (case-insensitive).
+find() {
+	if (( $# == 1 )) && [[ $1 != -* && ! -e $1 ]]; then
+		command find . -iname "*$1*"
+	else
+		command find "$@"
+	fi
+}
+
+# Shows Docker's disk use, then asks before each prune.
+docker-clean() {
+	(( $+commands[docker] )) || { print -u2 "docker is not installed"; return 1 }
+	docker system df
+	_confirm "Remove unused images, stopped containers, networks and build cache?" || return 1
+	docker system prune -a -f
+	_confirm "Also remove ALL unused volumes, named ones too (their data is lost)?" && docker volume prune -a -f
+	return 0
+}
+
+# Removes every container and every volume, after you type "nuke".
+docker-nuke() {
+	(( $+commands[docker] )) || { print -u2 "docker is not installed"; return 1 }
+	local -a ids=(${(f)"$(docker ps -aq)"}) vols=(${(f)"$(docker volume ls -q)"})
+	print "containers: ${#ids}  volumes: ${#vols}"
+	(( ${#ids} + ${#vols} )) || { print "nothing to remove"; return 0 }
+	local answer
+	read "answer?Type nuke to remove all of them: "
+	[[ $answer == nuke ]] || return 1
+	(( ${#ids} )) && docker rm -f -- "${ids[@]}"
+	(( ${#vols} )) && docker volume rm -- "${vols[@]}"
+	return 0
+}
+
+docker-ps() { docker ps --format 'table {{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Ports}}' "$@" }
+
+docker-stop() {
+	local -a ids=(${(f)"$(docker ps -q)"})
+	(( ${#ids} )) || { print "no running containers"; return 0 }
+	docker stop -- "${ids[@]}"
+}
+
+gateway-ip() {
+	if [[ $OSTYPE == darwin* ]]; then
+		route -n get default | awk '/gateway:/{print $2; exit}'
+	else
+		ip route show default | awk '{print $3; exit}'
+	fi
+}
+
+# Keeps local edits to tracked files out of git status and commits (for example a local config).
+git-hide() { (( $# )) || { print -u2 "usage: git-hide <file>..."; return 1 }; git update-index --skip-worktree -- "$@" }
+git-unhide() { (( $# )) || { print -u2 "usage: git-unhide <file>..."; return 1 }; git update-index --no-skip-worktree -- "$@" }
+git-hidden() { git ls-files -v | awk '/^S /{print substr($0, 3)}' }
+
+# Lists the node_modules and dist folders under the current folder, then asks before deleting them.
+clean-build-dirs() {
+	local -a dirs=(**/(node_modules|dist)(N/))
+	dirs=(${dirs:#*/node_modules/*})
+	(( ${#dirs} )) || { print "nothing to delete"; return 0 }
+	print -l -- $dirs
+	_confirm "Delete these ${#dirs} folders?" || return 1
+	rm -rf -- "${dirs[@]}"
+}
+
+# Updates the system packages and the tools this repo installs.
+doupgrade() {
+	if [[ $OSTYPE == darwin* ]]; then
+		brew update && brew upgrade && brew cleanup
+	elif (( $+commands[paru] || $+commands[yay] )); then
+		local aur=paru
+		(( $+commands[paru] )) || aur=yay
+		$aur -Syu || return
+		local -a orphans=(${(f)"$(pacman -Qtdq)"})
+		(( ${#orphans} )) && sudo pacman -Rns -- "${orphans[@]}"
+	elif (( $+commands[apt-get] )); then
+		sudo apt-get update && sudo apt-get full-upgrade && sudo apt-get autoremove
+	elif (( $+commands[dnf] )); then
+		sudo dnf upgrade --refresh
+	elif (( $+commands[zypper] )); then
+		sudo zypper dup
+	fi
+	(( $+commands[flatpak] )) && flatpak update -y
+	(( $+commands[mise] )) && mise upgrade
+	(( $+commands[rustup] )) && rustup update
+	(( $+commands[cargo-install-update] )) && cargo install-update -a
+	(( $+commands[uv] )) && uv tool upgrade --all
+	local dir
+	for dir in ${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/{plugins,themes}/*(N/); do
+		[[ -d $dir/.git ]] && git -C $dir pull --ff-only --quiet
+	done
+	(( $+functions[omz] )) && omz update
+	return 0
+}
+
+# Reads whether nested virtualization is on (1 or Y) for AMD or Intel KVM.
+kvm-nested() { cat /sys/module/kvm_{amd,intel}/parameters/nested 2>/dev/null }
+
+invert_horizontal_video() {
+	local input="$1" filename extension output cmd
+	for cmd in ffmpeg ffprobe; do
+		(( $+commands[$cmd] )) || { print -u2 "$cmd is not installed"; return 1 }
+	done
+	[[ $# -eq 1 && -f $input && -r $input ]] || { print -u2 "usage: invert_horizontal_video <video file>"; return 1 }
+	if ! ffprobe -v error -select_streams v:0 -show_entries stream=codec_type -of csv=p=0 -- "$input" 2>/dev/null | grep -qx video; then
+		print -u2 "not a supported video file: $input"
+		return 1
+	fi
+	filename="${input:t}"
+	extension="${filename:e}"
+	if [[ -n $extension && $filename != .* ]]; then
+		output="${input:r}_corrected.$extension"
+	else
+		output="${input}_corrected.mp4"
+	fi
+	[[ -e $output ]] && { print -u2 "output already exists: $output"; return 1 }
+	print "Input:  $input\nOutput: $output"
+	ffmpeg -hide_banner -nostdin -n -i "$input" -map 0:v:0 -map '0:a?' -vf hflip \
+		-c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -c:a copy "$output"
+}
+
+init-localstack() {
+	(
+		cd "$DOTFILES" || return
+		sudo mkdir -p .data/localstack/init .data/localstack/lambdas/code
+		sudo rm -f .data/localstack/init/*
+		sudo cp init-localstack.sh .data/localstack/init/
+		sudo chmod +x .data/localstack/init/init-localstack.sh
+		sudo chown -R 1001:1001 .data
+		docker compose up -d localcloud
+	)
+}

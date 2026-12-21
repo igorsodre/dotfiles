@@ -1,0 +1,39 @@
+# Colours measured from colorls's default dark scheme (256-colour codes).
+user: 230
+group: 186
+permission:
+  read: 77
+  write: 186
+  exec: dark_red
+  exec-sticky: 5
+  no-access: 174
+  octal: 6
+  acl: dark_cyan
+  context: cyan
+date:
+  hour-old: 46
+  day-old: 49
+  older: 72
+size:
+  none: 245
+  small: 230
+  medium: 226
+  large: 214
+inode:
+  valid: 223
+  invalid: 245
+links:
+  valid: 223
+  invalid: 245
+tree-edge: dark_cyan
+git-status:
+  default: 245
+  unmodified: 34
+  ignored: 245
+  new-in-index: 118
+  new-in-workdir: 208
+  typechange: 186
+  deleted: 88
+  renamed: 118
+  modified: 186
+  conflicted: dark_red

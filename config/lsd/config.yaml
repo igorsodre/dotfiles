@@ -1,0 +1,11 @@
+# lsd settings, close to the colorls look: icons, folders first, colours from colors.yaml.
+color:
+  when: auto
+  theme: custom
+icons:
+  when: auto
+  theme: fancy
+  separator: "  "
+sorting:
+  dir-grouping: first
+date: '+%a %b %e %T %Y'
