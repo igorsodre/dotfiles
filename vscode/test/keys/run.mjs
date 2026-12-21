@@ -68,6 +68,7 @@ function describeKey(name) {
 	if (KEY_CODES[name] !== undefined) {
 		return { key: name, code: physicalCodes[name] || name, windowsVirtualKeyCode: KEY_CODES[name] };
 	}
+	if (/^\d$/.test(name)) return { key: name, code: `Digit${name}`, windowsVirtualKeyCode: name.charCodeAt(0) };
 	return { key: name, code: `Key${name.toUpperCase()}`, windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0) };
 }
 
@@ -181,6 +182,28 @@ async function runChecks(cdp) {
 	await typeText(cdp, 'x');
 	state = await waitState((current) => current.sampleLines && current.sampleLines[totalLine].includes('consttotal'), 5000);
 	record('Caps Lock remapped to Escape by the OS leaves insert mode', Boolean(state), readState().sampleLines[totalLine]);
+
+	const lineOf = (text) => sample.findIndex((line) => line.includes(text));
+	const functionLines = ['constructor(', 'greet(', 'function add', 'const multiply'].map(lineOf);
+	await helper('resetSample', { line: 0 });
+	const visited = [];
+	for (const key of ['2', '2', '2', '2', '1', '1', '1']) {
+		const before = readState().selection;
+		await press(cdp, `${MOD}+${key}`);
+		await waitState((current) => current.selection && current.selection[0] !== before[0]);
+		visited.push(readState().selection[0]);
+	}
+	const [first, second, third, fourth] = functionLines;
+	record(`${MOD}+2 and ${MOD}+1 go to the next and previous function`, visited.join() === [first, second, third, fourth, third, second, first].join(), { visited, functionLines });
+
+	await helper('resetSample', { line: 0 });
+	await press(cdp, 'i');
+	await press(cdp, `${MOD}+2`);
+	await waitState((current) => current.selection && current.selection[0] === first);
+	await typeText(cdp, 'x');
+	state = await waitState((current) => current.sampleLines && current.sampleLines[first].includes('xconstructor('));
+	record(`insert-mode ${MOD}+2 goes to the next function and stays in insert mode`, Boolean(state), { selection: readState().selection, line: readState().sampleLines[first] });
+	await press(cdp, 'Escape');
 
 	await helper('resetSample', { line: 0 });
 	await press(cdp, IS_MAC ? 'meta+w' : 'ctrl+w');

@@ -18,6 +18,19 @@ local QUOTE_KEYWORDS = { case = true, ["return"] = true, ["else"] = true, typeof
 local CONTRACTIONS = { s = true, re = true, ll = true, ve = true, d = true }
 local CHAR_PREFIXES = { L = true, u = true, U = true, u8 = true }
 local MAX_HEADER_LINES = 30
+local TEST_BLOCKS = { describe = true, it = true, test = true, suite = true, context = true }
+local TEST_MODIFIERS = { describe = true, only = true, skip = true, each = true, concurrent = true, sequential = true }
+-- Calls that take a function but return something else.
+local VALUE_CALLS = {
+    setTimeout = true, setInterval = true, setImmediate = true, requestAnimationFrame = true, effect = true, computed = true,
+    map = true, filter = true, find = true, reduce = true, keyBy = true, groupBy = true, sortBy = true, sumBy = true,
+    renderHook = true, createContext = true,
+}
+-- Methods that return a function, unlike items.map(...).
+local WRAPPER_METHODS = {
+    debounce = true, throttle = true, memoize = true, once = true,
+    query = true, mutation = true, subscription = true,
+}
 
 -- VS Code's SymbolKind numbers differ from LSP's, so both sources return kind names.
 local VSCODE_SYMBOLS_JS = [[
@@ -26,7 +39,11 @@ if (!editor) { return []; }
 const symbols = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', editor.document.uri) || [];
 function convert(symbol) {
   const range = symbol.range || (symbol.location && symbol.location.range);
+  const name = symbol.selectionRange || range;
   return {
+    name: symbol.name,
+    name_line: name.start.line,
+    name_col: name.start.character,
     kind: vscode.SymbolKind[symbol.kind],
     start: range.start.line,
     start_col: range.start.character,
@@ -45,11 +62,15 @@ end
 
 local function convert_lsp_symbol(symbol)
     local range = symbol.range or (symbol.location and symbol.location.range)
+    local name = symbol.selectionRange or range
     local children = {}
     for _, child in ipairs(symbol.children or {}) do
         table.insert(children, convert_lsp_symbol(child))
     end
     return {
+        name = symbol.name,
+        name_line = name.start.line,
+        name_col = name.start.character,
         kind = vim.lsp.protocol.SymbolKind[symbol.kind],
         start = range.start.line,
         start_col = range.start.character,
@@ -585,6 +606,151 @@ function M.select(target, inner)
     vim.notify(no_body or ("No " .. what .. " around the cursor" .. (reason and (": " .. reason) or "")), vim.log.levels.INFO)
 end
 
+-- TypeScript lists callbacks as 'it("adds") callback', 'items.map() callback' or, for it.each(...)(...), '<function>'.
+local function is_untitled_callback(bufnr, symbol)
+    local name = symbol.name or ""
+    if name == "<function>" then
+        local text = vim.api.nvim_buf_get_lines(bufnr, symbol.start, symbol.start + 1, false)[1] or ""
+        local block = text:sub(1, byte_col(text, symbol.start_col)):match("^%s*(%l+)%.[%w.]*each%f[^%w]")
+        return not TEST_BLOCKS[block or ""]
+    end
+    local modifier = name:match("^%l+%.(%l+)")
+    local is_block = TEST_BLOCKS[name:match("^(%l+)[.%(]") or ""] and (not modifier or TEST_MODIFIERS[modifier])
+    return name:match("%(%) callback$") ~= nil and not is_block
+end
+
+local function word_from(chars, index)
+    local word = ""
+    while chars[index] and chars[index][1]:match("[%w_$\128-\255]") and (word == "" or not follows_gap(chars, index)) do
+        word = word .. chars[index][1]
+        index = index + 1
+    end
+    return word, index
+end
+
+-- Whether a value is a function, or a call that returns one, as memo(...) does and items.map(...) does not.
+local has_function_argument
+local function is_function_value(chars, index)
+    local char = chars[index] and chars[index][1]
+    if char == "(" then
+        local after = after_pair(chars, index)
+        if chars[after] and chars[after][1] == "(" then
+            return false
+        end
+        return is_arrow(chars, after) or (chars[after] ~= nil and chars[after][1] == ":") or is_function_value(chars, index + 1)
+    elseif char == "<" then
+        return true
+    end
+    local word, next = word_from(chars, index)
+    if word == "function" or (word == "async" and chars[next] and chars[next][1] ~= ".") or is_arrow(chars, next) then
+        return true
+    end
+    -- Follows "a.b(...).c(...)(...)" to its last call; calls lists the brackets of that call and any call on its result.
+    local dotted, calls = false, {}
+    while word ~= "" and chars[next] do
+        char = chars[next][1]
+        if char == "<" then
+            next = after_pair(chars, next)
+        elseif char == "(" then
+            table.insert(calls, next)
+            next = after_pair(chars, next)
+        elseif char == "." then
+            dotted = dotted or word ~= "React"
+            calls = {}
+            word, next = word_from(chars, next + 1)
+        elseif char == "?" or char == "[" then
+            return false
+        else
+            break
+        end
+    end
+    if VALUE_CALLS[word] or (word:match("^use%u") and not word:match("Callback$") and not word:match("Event$")) or (dotted and not WRAPPER_METHODS[word]) then
+        return false
+    end
+    return vim.iter(calls):any(function(open)
+        return has_function_argument(chars, open)
+    end)
+end
+
+function has_function_argument(chars, open)
+    local close, argument_starts, index = after_pair(chars, open) - 1, true, open + 1
+    while index < close do
+        if argument_starts and is_function_value(chars, index) then
+            return true
+        end
+        argument_starts = chars[index][1] == ","
+        index = CLOSERS[chars[index][1]] and chars[index][1] ~= "<" and after_pair(chars, index) or index + 1
+    end
+    return false
+end
+
+local function is_stop(bufnr, symbol, in_object)
+    if is_untitled_callback(bufnr, symbol) then
+        return false
+    end
+    -- VS Code reports getters and setters as properties with these prefixes.
+    if (symbol.name or ""):match("^%([gs]et%) ") then
+        return true
+    end
+    if not matches(bufnr, symbol, "function", in_object) then
+        return false
+    end
+    if not VARIABLE_KINDS[symbol.kind] then
+        return true
+    end
+    local chars = code_chars(bufnr, symbol, math.min(symbol.finish, symbol.start + MAX_HEADER_LINES))
+    local value = function_value(chars, symbol, after_decorators(chars), in_object)
+    return value ~= nil and is_function_value(chars, value + 1)
+end
+
+local function collect_functions(bufnr, symbols, in_object, found)
+    for _, symbol in ipairs(symbols) do
+        if is_stop(bufnr, symbol, in_object) then
+            table.insert(found, symbol)
+        end
+        local children = symbol.children or {}
+        if #children > 0 then
+            collect_functions(bufnr, children, holds_object(bufnr, symbol), found)
+        end
+    end
+    return found
+end
+
+-- Returns the count-th line with a function below (direction 1) or above (-1) the 0-based line, or the last one on the way.
+function M.find_jump(bufnr, symbols, line, direction, count)
+    local first_on_line, lines = {}, {}
+    for _, symbol in ipairs(collect_functions(bufnr, symbols, false, {})) do
+        local known = first_on_line[symbol.name_line]
+        if (symbol.name_line - line) * direction > 0 and (not known or symbol.name_col < known.name_col) then
+            if not known then
+                table.insert(lines, symbol.name_line)
+            end
+            first_on_line[symbol.name_line] = symbol
+        end
+    end
+    table.sort(lines, function(a, b)
+        return (a - b) * direction < 0
+    end)
+    return first_on_line[lines[math.min(count, #lines)]]
+end
+
+function M.jump(direction)
+    local bufnr = vim.api.nvim_get_current_buf()
+    -- After "3ifoo", v:count1 is still 3 in insert mode.
+    local count = vim.fn.mode():match("^[iR]") and 1 or vim.v.count1
+    local symbols, reason = M.symbols(bufnr)
+    local line = vim.api.nvim_win_get_cursor(0)[1] - 1
+    local symbol = symbols and M.find_jump(bufnr, symbols, line, direction, count)
+    if not symbol then
+        local where = direction > 0 and "below" or "above"
+        vim.notify("No function " .. where .. " the cursor" .. (reason and (": " .. reason) or ""), vim.log.levels.INFO)
+        return
+    end
+    local text = vim.api.nvim_buf_get_lines(bufnr, symbol.name_line, symbol.name_line + 1, false)[1] or ""
+    vim.cmd("normal! m'")
+    vim.api.nvim_win_set_cursor(0, { symbol.name_line + 1, byte_col(text, symbol.name_col) })
+end
+
 function M.setup()
     local objects = {
         af = { "function", false },
@@ -596,6 +762,13 @@ function M.setup()
         vim.keymap.set({ "x", "o" }, lhs, function()
             M.select(spec[1], spec[2])
         end, { desc = "Select " .. spec[1] .. (spec[2] and " body" or "") })
+    end
+    for lhs, direction in pairs({ ["<C-1>"] = -1, ["<C-2>"] = 1 }) do
+        vim.keymap.set({ "n", "x", "i" }, lhs, function()
+            M.jump(direction)
+        end, { desc = direction > 0 and "Next function" or "Previous function" })
+        -- Unmapped after an operator, Neovim reads <C-2> as the count 2.
+        vim.keymap.set("o", lhs, "<Esc>")
     end
 end
 

@@ -168,6 +168,17 @@ local failing_result, failing_reason = symbols_from_servers({
     end,
 })
 check("an LSP error is reported", failing_result == nil and tostring(failing_reason):find("boom", 1, true) ~= nil, tostring(failing_reason))
+local decorated = symbols_from_servers({
+    decorated = function(callback)
+        local function span(first, last, col)
+            return { start = { line = first, character = col }, ["end"] = { line = last, character = 9 } }
+        end
+        vim.schedule(function()
+            callback(nil, { { name = "find", kind = 6, range = span(2, 5, 0), selectionRange = span(3, 3, 4) } })
+        end)
+    end,
+})
+check("a symbol keeps the position of its name", decorated ~= nil and decorated[1].start == 2 and decorated[1].name_line == 3 and decorated[1].name_col == 4, vim.inspect(decorated))
 local mixed_start = vim.uv.hrtime()
 local mixed_result, mixed_reason = symbols_from_servers({
     hanging = function() end,
@@ -578,6 +589,89 @@ vim.env.HOME, vim.env.PATH = real_home, real_path
 package.loaded["nvim-treesitter"], package.loaded["nvim-treesitter.config"] = real_installer, real_config
 vim.fn.delete(home, "rf")
 check("nvim-treesitter changes nothing at startup", treesitter.init == nil)
+
+local jumps = scratch_buffer("typescript", {
+    "class A {", "  run() {}", "  é = 1; go = () => {};", "}",
+    "const n = 1;", "const f = () => {", "  xs.map((x) => x);", "};",
+    'it("adds", () => {});', "function last() {}",
+    "const ids = xs.map((x) => x.id);", "const sorted = useMemo(() => [], []);", "const text = String(xs.map((x) => x));",
+    "const Card = React.memo(forwardRef((p, r) => null));", "const load = createThunk('x', async () => {});",
+    "describe(A.name, () => {", "  it.each([1])('n %i', (n) => {});", "  xs.at(0)!((n) => n);", "});",
+})
+local function named(name, kind, line, col, finish, children)
+    return { name = name, kind = kind, start = line, start_col = 0, finish = finish or line, finish_col = 99, name_line = line, name_col = col, children = children or {} }
+end
+local go = named("go", "Property", 2, 9)
+go.start_col = 9
+local each, other = named("<function>", "Function", 16, 23), named("<function>", "Function", 17, 13)
+each.start_col, other.start_col = 23, 13
+textobjects.symbols = function()
+    return {
+        named("last", "Function", 9, 9),
+        named("A", "Class", 0, 6, 3, { named("run", "Method", 1, 2), go }),
+        named("n", "Constant", 4, 6),
+        named("f", "Constant", 5, 6, 7, { named("xs.map() callback", "Function", 6, 9) }),
+        named('it("adds") callback', "Function", 8, 11),
+        named("ids", "Constant", 10, 6),
+        named("sorted", "Constant", 11, 6),
+        named("text", "Constant", 12, 6),
+        named("Card", "Constant", 13, 6),
+        named("load", "Constant", 14, 6),
+        named("describe() callback", "Function", 15, 17, 18, { each, other }),
+    }
+end
+local function jump_from(line, keys)
+    vim.api.nvim_win_set_cursor(0, { line, 0 })
+    vim.cmd.normal(vim.api.nvim_replace_termcodes(keys, true, false, true))
+    local position = vim.api.nvim_win_get_cursor(0)
+    return position[1] .. ":" .. position[2]
+end
+local route, line = {}, 1
+for _ = 1, 10 do
+    table.insert(route, jump_from(line, "<C-2>"))
+    line = vim.api.nvim_win_get_cursor(0)[1]
+end
+check("<C-2> stops at each function in order, not at values and untitled callbacks", table.concat(route, " ") == "2:2 3:10 6:6 9:11 10:9 14:6 15:6 16:17 17:23 17:0", table.concat(route, " "))
+check("<C-1> goes back over the same functions", jump_from(10, "<C-1>") == "9:11" and jump_from(8, "<C-1>") == "6:6" and jump_from(6, "<C-1>") == "3:10", jump_from(6, "<C-1>"))
+check("a count goes several functions on and stops at the last one", jump_from(1, "3<C-2>") == "6:6" and jump_from(1, "50<C-2>") == "17:23", jump_from(1, "3<C-2>"))
+check("<C-1> above the first function stays and says why", jump_from(1, "<C-1>") == "1:0" and vim.api.nvim_exec2("messages", { output = true }).output:find("No function above the cursor", 1, true) ~= nil)
+check("<C-o> returns to where the jump started", jump_from(5, "<C-2><C-o>") == "5:0", jump_from(5, "<C-2><C-o>"))
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+local before_insert = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("3ifoo<C-2>X<Esc>", true, false, true), "tx", false)
+check("in insert mode the jump ignores the count of the insert", vim.api.nvim_buf_get_lines(0, 1, 2, false)[1]:find("  X", 1, true) == 1, vim.inspect(vim.api.nvim_buf_get_lines(0, 0, 6, false)))
+vim.api.nvim_buf_set_lines(0, 0, -1, false, before_insert)
+check("after an operator the jump keys cancel it", jump_from(1, "d<C-2>j") == "2:0" and vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] == "class A {", vim.inspect(vim.api.nvim_buf_get_lines(0, 0, 3, false)))
+for text, expected in pairs({
+    ["const a = useCallback(() => {}, []);"] = true,
+    ["const a = async (x: number): Promise<void> => {};"] = true,
+    ["const a = wrap<(x: X) => void>((x) => {});"] = true,
+    ["const a = _.debounce((q) => {}, 300);"] = true,
+    ["const a = procedure.input(z.string()).query(({ input }) => input);"] = true,
+    ["const a = create<State>()((set) => ({}));"] = true,
+    ["const a = React.memo((p) => null);"] = true,
+    ["const a = (async () => {})();"] = false,
+    ["const a = this.items.filter((x) => x);"] = false,
+    ["const a = this.items.flatMap((x) => x);"] = false,
+    ["const a = setTimeout(() => {}, 1);"] = false,
+    ["const a = pick((x) => x).id;"] = false,
+    ["const a = ok ? xs.map((x) => x) : [];"] = false,
+}) do
+    local one = scratch_buffer("typescript", { "", text })
+    local stop = textobjects.find_jump(one, { { name = "a", kind = "Constant", start = 1, start_col = 6, finish = 1, finish_col = #text - 1, name_line = 1, name_col = 6, children = {} } }, 0, 1, 1)
+    check((expected and "a stop: " or "not a stop: ") .. text, (stop ~= nil) == expected)
+    vim.cmd("bwipeout!")
+end
+local blocks = { named("context.items.forEach() callback", "Function", 13, 0), named("test.describe() callback", "Function", 14, 0) }
+check("an object named like a test block is not a stop", textobjects.find_jump(0, blocks, 0, 1, 1).name == "test.describe() callback")
+local pair = { named("C", "Constant", 13, 6, 13, { named("inner", "Function", 13, 30) }), named("z", "Function", 14, 6), named("(get) size", "Property", 15, 2), named("<=>", "Method", 16, 2) }
+check("a count takes two functions on one line as one stop", textobjects.find_jump(0, pair, 0, 1, 2).name == "z")
+check("a getter and an operator method are stops", textobjects.find_jump(0, pair, 14, 1, 1).name == "(get) size" and textobjects.find_jump(0, pair, 14, 1, 2).name == "<=>")
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+vim.cmd.normal(vim.api.nvim_replace_termcodes("v<C-2>", true, false, true) .. "y")
+check("<C-2> extends a visual selection", vim.fn.getreg('"') == "class A {\n  r", vim.inspect(vim.fn.getreg('"')))
+vim.cmd("bwipeout!")
+vim.cmd.buffer(bufnr)
 
 typescript = scratch_buffer("typescript", {})
 textobjects.symbols = function()

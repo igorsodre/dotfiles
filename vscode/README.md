@@ -186,6 +186,19 @@ VS Code runs a real Neovim with the config in `../nvim`. The same config runs in
   spans lines has another one inside it. In C#, a `=>` method that returns a multi-line `{ }`
   initializer selects the initializer. A lone `}` inside a multi-line string of C#, C++, Java or
   Rust also ends the body too early.
+- **Previous and next function**: Ctrl+1 and Ctrl+2 (Cmd+1 and Cmd+2 on the Mac), in normal, visual
+  and insert mode. They work in the same languages as `vaf`. They stop at functions, methods,
+  getters, and constants or properties that hold a function, also inside a call such as `memo(...)`
+  or `useCallback(...)`. They skip `const ids = items.map(...)`, hooks that return a value such as
+  `useMemo(...)`, and callbacks without a title. A function inside another method call, such as
+  `Object.assign(() => ...)`, is skipped too, except for `debounce`, `throttle`, `memoize`, `once`
+  and tRPC's `query`, `mutation` and `subscription`. They stop at `describe` and `it` blocks, but
+  TypeScript does not report every `.each` block. Inside an editor they replace the Numbered
+  Bookmarks keys that jump to bookmarks 1 and 2, and VS Code's keys for editor groups 1 and 2.
+  "Numbered Bookmarks: List" in the Command Palette still reaches those bookmarks. Press `''` (two
+  single quotes) to go back after a jump. In VS Code, Ctrl+O uses the history of VS Code, which does
+  not record short jumps. In a terminal Neovim they need a terminal that sends Ctrl+1 as its own
+  key.
 - Other text objects come from nvim-various-textobjs with its default keys, for example
   `ii`/`ai` (indentation), `im`/`am` (one member of a call chain), `iq`/`aq` (any quote).
   `iv`/`av` is the camelCase or snake_case segment, as in the old config. The plugin's one-key

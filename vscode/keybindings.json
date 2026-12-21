@@ -40,6 +40,10 @@
 	{ "key": "f6", "command": "-workbench.action.debug.pause" },
 	{ "key": "f6", "command": "workbench.action.debug.continue", "when": "debugState == 'stopped'" },
 
+	{ "key": "ctrl+1", "command": "vscode-neovim.send", "args": "<C-1>", "when": "!isMac && editorTextFocus && neovim.init && neovim.mode != cmdline && editorLangId not in neovim.editorLangIdExclusions" },
+	{ "key": "ctrl+2", "command": "vscode-neovim.send", "args": "<C-2>", "when": "!isMac && editorTextFocus && neovim.init && neovim.mode != cmdline && editorLangId not in neovim.editorLangIdExclusions" },
+	{ "key": "cmd+1", "command": "vscode-neovim.send", "args": "<C-1>", "when": "isMac && editorTextFocus && neovim.init && neovim.mode != cmdline && editorLangId not in neovim.editorLangIdExclusions" },
+	{ "key": "cmd+2", "command": "vscode-neovim.send", "args": "<C-2>", "when": "isMac && editorTextFocus && neovim.init && neovim.mode != cmdline && editorLangId not in neovim.editorLangIdExclusions" },
 	{ "key": "shift+enter", "command": "vscode-neovim.send", "args": "<S-CR>", "when": "editorTextFocus && neovim.init && neovim.mode == insert && !suggestWidgetVisible" },
 	{ "key": "ctrl+d", "command": "editor.action.addSelectionToNextFindMatch", "when": "!isMac && editorTextFocus && neovim.init && neovim.mode == visual" },
 
