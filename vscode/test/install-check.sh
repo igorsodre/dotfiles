@@ -105,10 +105,11 @@ fi
 # Distro runs: only basic utilities on PATH, so git, cc, node, npm, fd, rg, tree-sitter and bob are missing.
 SYS_BIN="$FAKE_HOME/sys-bin"
 mkdir -p "$SYS_BIN"
-for tool in bash sh env id uname date dirname basename readlink tr sed head tail sort mktemp mkdir mv ln rm cp touch chmod gzip ls cat cut grep python3 wc; do
+for tool in bash sh env id uname date dirname basename readlink tr sed head tail sort mktemp mkdir mv ln rm cp touch chmod gzip ls cat cut grep python3 wc tar xz; do
 	ln -s "$(command -v "$tool")" "$SYS_BIN/$tool"
 done
 pinned() { sed -nE "s/^$1=(.*)/\1/p" "$VSCODE_DIR/install.sh"; }
+nerd_sha() { (source "$REPO_DIR/setup/lib/fonts.sh" && nerd_font_sha256 "$1"); }
 case "$(uname -m)" in aarch64 | arm64) SHA_ARCH=ARM64 ;; *) SHA_ARCH=X64 ;; esac
 
 # run_distro <name> <ID> <ID_LIKE> [command=output...]
@@ -139,6 +140,7 @@ while [ "$1" != -o ]; do shift; done
 [ "$CURL_MODE" = fail ] && exit 22
 code=0; [ "$CURL_MODE" = broken ] && code=1
 case "$3" in
+	*/nerd-fonts/*) d="$(mktemp -d)"; touch "$d/FiraCodeNerdFontPropo-Regular.ttf"; tar -cJf "$2" -C "$d" .; rm -rf "$d" ;;
 	*/tree-sitter/*) printf '#!/bin/sh\necho "tree-sitter 0.26.9"\nexit %s\n' "$code" | gzip > "$2" ;;
 	*) printf '#!/bin/sh\n[ "$1" = --version ] || echo "bob $*" >> "$HOME/root-calls.log"\nexit %s\n' "$code" > "$2" ;;
 esac
@@ -151,6 +153,7 @@ FAKE
 #!/bin/sh
 [ "\$CURL_MODE" = tampered ] && { echo "0000  \$1"; exit; }
 case "\$1" in
+	*/font.tar.xz) echo "$(nerd_sha FiraCode)  \$1" ;;
 	*/tree-sitter/*) echo "$(pinned "TREE_SITTER_SHA256_$SHA_ARCH")  \$1" ;;
 	*) echo "$(pinned "BOB_SHA256_$SHA_ARCH")  \$1" ;;
 esac
@@ -189,7 +192,7 @@ check "Ubuntu runs apt-get update first" 'called "^sudo apt-get update$"'
 check "Ubuntu links fd to fdfind in ~/.local/bin" '[[ "$(readlink "$LOCAL_TOOLS/fd")" == "$FAKE_HOME/fakes-ubuntu/fdfind" ]]'
 check "Ubuntu asks GitHub for tree-sitter and bob" 'called "curl .*$TS_URL" && called "curl .*$BOB_URL"'
 check "a failed download is named in the hint" 'said "the download failed"'
-check "a missing Nerd Font is copied from the repo" 'ls "$FONTS"/FiraCodeNerdFontPropo-Regular.ttf >/dev/null 2>&1 && said "copied FiraCode Nerd Font"'
+check "a failed font download is reported" '[[ ! -e "$FONTS" ]] && said "setup.sh --only packages"'
 check "Ubuntu hints never mention pacman" '! said pacman'
 
 rm -rf "$FONTS"
@@ -230,14 +233,16 @@ check "after a rejected list, the other packages are installed one by one" 'call
 check "a rejected package is named" 'said "could not install fd-find"'
 
 CURL_MODE=good run_distro good ubuntu debian "fc-list=FiraCode Nerd Font Propo"
-check "a font family that is missing is noticed" 'said "copied FiraCode Nerd Font"'
+check "a font family that is missing is downloaded" 'ls "$FONTS"/FiraCodeNerdFontPropo-Regular.ttf >/dev/null 2>&1 && said "installed FiraCode Nerd Font"'
 check "no staged download is left behind" '! ls "$LOCAL_TOOLS"/.*.?????? >/dev/null 2>&1'
 check "verified downloads end up in ~/.local/bin" '[[ -x "$LOCAL_TOOLS/tree-sitter" && -x "$LOCAL_TOOLS/bob" ]]'
 check "the downloaded bob installs the pinned Neovim" 'called "^bob use $PINNED_NVIM$"'
 check "it warns that ~/.local/bin is not on PATH" 'said "not on your PATH: $LOCAL_TOOLS/tree-sitter $LOCAL_TOOLS/bob"'
 
+rm -rf "$FONTS"
 CURL_MODE=tampered WITH_CARGO=1 run_distro tampered ubuntu debian
 check "a download with a wrong checksum is not installed" '[[ ! -e "$LOCAL_TOOLS/tree-sitter" && ! -e "$LOCAL_TOOLS/bob" ]]'
+check "a font with a wrong checksum is not installed" '! ls "$FONTS"/*.ttf >/dev/null 2>&1'
 check "a wrong checksum is reported and does not start cargo" 'said "did not match its expected checksum" && ! called "^cargo"'
 
 CURL_MODE=broken OLD_TREE_SITTER=1 run_distro broken ubuntu debian
@@ -248,15 +253,14 @@ WITH_CARGO=1 run_distro cargo ubuntu debian
 check "cargo builds the pinned bob when the download fails" 'called "^$BOB_CARGO$"'
 
 run_distro old-glibc ubuntu debian "getconf=glibc 2.35"
-check "an old glibc skips both downloads and is named in the hints" '! called "^curl" && said "need glibc 2.39 and this system has 2.35"'
+check "an old glibc skips both downloads and is named in the hints" '! called "curl .*$TS_URL" && ! called "curl .*$BOB_URL" && said "need glibc 2.39 and this system has 2.35"'
 
 run_distro user-rg ubuntu debian "rg=ripgrep 0.0.0"
 check "with only a user-owned rg it installs ripgrep and links nothing" 'called "apt-get install .*ripgrep" && ! called "ln -sfn" && said "is not owned by root"'
 
 # These runs write settings.json, so they use a copy of the repo.
 mkdir -p "$FAKE_HOME/repo" "$FAKE_HOME/.local/share/bob/nvim-bin"
-cp -R "$VSCODE_DIR" "$REPO_DIR/nvim" "$FAKE_HOME/repo/"
-mkdir -p "$FAKE_HOME/repo/f" && ln -s "$REPO_DIR/f/FiraCodeNerdFont" "$FAKE_HOME/repo/f/"
+cp -R "$VSCODE_DIR" "$REPO_DIR/nvim" "$REPO_DIR/setup" "$FAKE_HOME/repo/"
 INSTALL_COPY="$FAKE_HOME/repo/$(basename "$VSCODE_DIR")/install.sh"
 bob_nvim_prints() {
 	local other="${2:-}"

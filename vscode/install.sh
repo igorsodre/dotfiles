@@ -29,7 +29,6 @@ case "$(uname -s)" in
 	*) echo "Unsupported OS: $(uname -s)" >&2; exit 1 ;;
 esac
 FONT_FAMILIES=("FiraCode Nerd Font Propo" "FiraCode Nerd Font")
-FONT_REPO_DIR="$REPO_DIR/f/FiraCodeNerdFont"
 if [[ "$OS" == darwin ]]; then
 	FONT_DIR="$HOME/Library/Fonts"
 else
@@ -38,6 +37,8 @@ fi
 NVIM_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
 NVIM_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/nvim"
 source "$VSCODE_DIR/bob-dir.sh"
+source "$REPO_DIR/setup/lib/os.sh"
+source "$REPO_DIR/setup/lib/fonts.sh"
 BOB_DIR="$(bob_dir)"
 BOB_NVIM="$BOB_DIR/nvim-bin/nvim"
 PINNED_NVIM="$(tr -d '[:space:]' < "$NVIM_REPO_DIR/.nvim-version")"
@@ -168,13 +169,10 @@ install_font() {
 	echo "Font"
 	if has_font; then
 		info "ok: FiraCode Nerd Font"
-	elif ! ls "$FONT_REPO_DIR"/*.ttf >/dev/null 2>&1; then
-		problem "FiraCode Nerd Font is missing, and so is its folder in this repo ($FONT_REPO_DIR). Restore the folder with git, then run this script again."
-	elif [[ "$INSTALL_PACKAGES" == 1 ]] && mkdir -p "$FONT_DIR" && cp "$FONT_REPO_DIR"/*.ttf "$FONT_DIR/"; then
-		if command -v fc-cache >/dev/null 2>&1; then fc-cache -f "$FONT_DIR" || true; fi
-		info "copied FiraCode Nerd Font to $FONT_DIR. Restart VS Code to use it."
+	elif [[ "$INSTALL_PACKAGES" == 1 ]] && install_nerd_font FiraCode; then
+		info "installed FiraCode Nerd Font $NERD_FONTS_VERSION in $FONT_DIR. Restart VS Code to use it."
 	else
-		problem "FiraCode Nerd Font, which settings.json uses, is missing: mkdir -p '$FONT_DIR' && cp '$FONT_REPO_DIR'/*.ttf '$FONT_DIR/'"
+		problem "FiraCode Nerd Font, which settings.json uses, is missing. Run ../setup.sh --only packages (Linux) or --only brewfile (macOS), or install it from https://github.com/ryanoasis/nerd-fonts/releases"
 	fi
 }
 
@@ -244,37 +242,6 @@ build_parsers() {
 	if [[ "$output" == *"not built"* ]] || ! ls "$NVIM_DATA_DIR"/site/parser/*.so >/dev/null 2>&1; then
 		problem "The treesitter parsers were not built. Run: $1 --headless '+Lazy! build nvim-treesitter' +qa"
 	fi
-}
-
-os_release_field() {
-	[[ -r "$OS_RELEASE_FILE" ]] || return 0
-	sed -nE "s/^$1=[\"']?([^\"']*)[\"']?\$/\\1/p" "$OS_RELEASE_FILE" | head -n 1
-}
-
-detect_package_manager() {
-	if [[ "$OS" == darwin ]]; then
-		echo brew
-		return
-	fi
-	local word
-	for word in $(os_release_field ID) $(os_release_field ID_LIKE); do
-		case "$word" in
-			arch | manjaro | endeavouros | cachyos) echo pacman; return ;;
-			debian | ubuntu | linuxmint | pop) echo apt; return ;;
-			fedora | rhel | centos | rocky | almalinux) echo dnf; return ;;
-			opensuse* | suse | sles) echo zypper; return ;;
-			alpine) echo apk; return ;;
-		esac
-	done
-	local manager
-	for manager in pacman apt-get dnf zypper apk; do
-		command -v "$manager" >/dev/null 2>&1 && { echo "${manager%-get}"; return; }
-	done
-	echo none
-}
-
-has_os_id() {
-	[[ " $(os_release_field ID) $(os_release_field ID_LIKE) " == *" $1 "* ]]
 }
 
 glibc_version() {
@@ -394,14 +361,6 @@ missing_packages() {
 		[[ "$name" == fd ]] && command -v fdfind >/dev/null 2>&1 && continue
 		echo "$package"
 	done | sort -u
-}
-
-machine_arch() {
-	case "$(uname -m)" in
-		x86_64 | amd64) echo x64 ;;
-		aarch64 | arm64) echo arm64 ;;
-		*) echo other ;;
-	esac
 }
 
 # download_blocker <glibc version>: prints why a release binary cannot run here, or nothing.

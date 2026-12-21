@@ -1,0 +1,11 @@
+# Global tool versions for mise (https://mise.jdx.dev). Projects pin their own versions in their version files.
+[tools]
+node = "lts"
+pnpm = "latest"
+dotnet = "10"
+go = "latest"
+java = "temurin-21"
+
+[settings]
+# uv owns .python-version, so mise does not read it.
+idiomatic_version_file_enable_tools = ["node", "dotnet", "go"]

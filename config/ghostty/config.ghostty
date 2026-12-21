@@ -1,0 +1,43 @@
+# Ghostty set up like the Konsole "Sodre" profile with the MonaLisa colours.
+# setup.sh writes ~/.config/ghostty/config.ghostty, which loads this file and sets the background image path.
+
+font-family = "FiraCode Nerd Font"
+font-size = 14
+adjust-cell-height = 1
+
+window-width = 140
+window-height = 45
+window-padding-x = 2
+window-padding-y = 2
+window-padding-balance = true
+macos-titlebar-style = hidden
+
+scrollback-limit-lines = 15000
+working-directory = inherit
+window-inherit-working-directory = true
+macos-option-as-alt = left
+
+background-image-opacity = 0.4
+background-image-fit = contain
+background-image-position = center
+
+background = #120b0d
+foreground = #f7d66a
+cursor-color = cell-foreground
+cursor-text = cell-background
+palette = 0=#351b0e
+palette = 1=#9b291c
+palette = 2=#636232
+palette = 3=#c36e28
+palette = 4=#515c5d
+palette = 5=#9b1d29
+palette = 6=#588056
+palette = 7=#f7d75c
+palette = 8=#874228
+palette = 9=#ff4331
+palette = 10=#b4b264
+palette = 11=#ff9566
+palette = 12=#9eb2b4
+palette = 13=#ff5b6a
+palette = 14=#8acd8f
+palette = 15=#ffe598

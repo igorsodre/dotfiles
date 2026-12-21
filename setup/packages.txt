@@ -1,0 +1,57 @@
+# group|what|pacman|apt|dnf|zypper
+# A cell holds package names, "-" (none), aur:<name>, flatpak:<id> or fn:<function in setup/steps/packages.sh>.
+# Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo only with --tuxedo.
+base|git|git|git|git|git
+base|curl|curl|curl|curl|curl
+base|wget|wget|wget|wget|wget
+base|archives|unzip zip 7zip xz|unzip zip 7zip xz-utils|unzip zip 7zip xz|unzip zip 7zip xz
+base|compilers|base-devel cmake|build-essential cmake|gcc gcc-c++ make cmake|gcc gcc-c++ make cmake
+base|zsh|zsh|zsh|zsh|zsh
+base|python|python|python3|python3|python3
+base|ssh client|openssh|openssh-client|openssh-clients|openssh-clients
+base|flatpak|flatpak|flatpak|flatpak|flatpak
+dev|gh|github-cli|gh|gh|gh
+dev|git-lfs|git-lfs|git-lfs|git-lfs|git-lfs
+dev|delta|git-delta|git-delta|git-delta|git-delta
+dev|lazygit|lazygit|lazygit|lazygit|lazygit
+dev|zoxide|zoxide|zoxide|zoxide|zoxide
+dev|lsd|lsd|lsd|lsd|lsd
+dev|eza|eza|eza|eza|eza
+dev|fzf|fzf|fzf|fzf|fzf
+dev|ripgrep|ripgrep|ripgrep|ripgrep|ripgrep
+dev|fd|fd|fd-find|fd-find|fd
+dev|bat|bat|bat|bat|bat
+dev|jq|jq|jq|jq|jq
+dev|yq|go-yq|fn:install_yq|yq|yq
+dev|shellcheck|shellcheck|shellcheck|ShellCheck|ShellCheck
+dev|shfmt|shfmt|shfmt|shfmt|shfmt
+dev|fastfetch|fastfetch|fastfetch|fastfetch|fastfetch
+dev|btop|btop|btop|btop|btop
+dev|htop|htop|htop|htop|htop
+dev|tealdeer|tealdeer|tealdeer|-|tealdeer
+dev|ranger|ranger|ranger|ranger|ranger
+dev|mise|mise|fn:install_mise|fn:install_mise|fn:install_mise
+dev|uv|uv|fn:install_uv|uv|fn:install_uv
+dev|rustup|rustup|rustup|fn:install_rustup|rustup
+dev|docker|docker docker-compose docker-buildx|docker.io docker-compose-v2 docker-buildx|moby-engine docker-compose docker-buildx|docker docker-compose docker-buildx
+dev|virtual machines|qemu-full libvirt virt-manager virt-install virtiofsd dnsmasq swtpm edk2-ovmf|qemu-system-x86 libvirt-daemon-system virt-manager virtinst virtiofsd ovmf swtpm-tools|qemu-kvm libvirt-daemon-kvm virt-manager virt-install virtiofsd edk2-ovmf swtpm|qemu-x86 libvirt-daemon-qemu virt-manager virt-install virtiofsd qemu-ovmf-x86_64 swtpm
+dev|woeusb-ng|aur:woeusb-ng|fn:woeusb_hint|fn:woeusb_hint|fn:woeusb_hint
+desktop|fonts|ttf-firacode-nerd ttf-jetbrains-mono-nerd ttf-hack-nerd ttf-fira-code ttf-jetbrains-mono ttf-hack|fonts-firacode fonts-jetbrains-mono fonts-hack|fira-code-fonts jetbrains-mono-fonts source-foundry-hack-fonts|fira-code-fonts jetbrains-mono-fonts hack-fonts
+desktop|nerd fonts|-|fn:install_nerd_fonts|fn:install_nerd_fonts|fn:install_nerd_fonts
+desktop|clipboard|wl-clipboard xclip|wl-clipboard xclip|wl-clipboard xclip|wl-clipboard xclip
+desktop|bluetooth|bluez bluez-utils|bluez|bluez|bluez
+desktop|vs code|aur:visual-studio-code-bin|code|code|code
+desktop|brave|aur:brave-bin|brave-browser|brave-browser|brave-browser
+desktop|firefox|firefox|firefox|firefox|MozillaFirefox
+desktop|firefox developer edition|firefox-developer-edition|firefox-devedition|-|-
+desktop|spotify|aur:spotify|flatpak:com.spotify.Client|flatpak:com.spotify.Client|flatpak:com.spotify.Client
+desktop|discord|discord|flatpak:com.discordapp.Discord|flatpak:com.discordapp.Discord|flatpak:com.discordapp.Discord
+desktop|slack|aur:slack-desktop|flatpak:com.slack.Slack|flatpak:com.slack.Slack|flatpak:com.slack.Slack
+desktop|qbittorrent|qbittorrent|qbittorrent|qbittorrent|qbittorrent
+desktop|gimp|gimp|gimp|gimp|gimp
+desktop|vlc|vlc|vlc|vlc|vlc
+desktop|copyq|copyq|copyq|copyq|flatpak:com.github.hluk.copyq
+kde|kvantum|kvantum|qt6-style-kvantum|kvantum|kvantum-qt6 kvantum-manager
+kde|ssh passphrase dialog|ksshaskpass|ksshaskpass|ksshaskpass|ksshaskpass6
+kde|konsole|konsole|konsole|konsole|konsole
+tuxedo|tuxedo|aur:tuxedo-control-center-bin aur:tuxedo-drivers-dkms|fn:tuxedo_hint|fn:tuxedo_hint|fn:tuxedo_hint

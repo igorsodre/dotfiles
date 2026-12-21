@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Sets up a new machine from this repo: packages, developer tools, shell, editor and desktop look. Safe to run again.
+#
+#   ./setup.sh                    run every step for this system
+#   ./setup.sh --list             show the steps
+#   ./setup.sh --only a,b         run only these steps
+#   ./setup.sh --skip a,b         run all steps except these
+#   ./setup.sh --dry-run          print what would change, change nothing
+#   ./setup.sh --tuxedo           also install the TUXEDO laptop drivers (Arch)
+#   ./setup.sh cleanup            remove leftovers of earlier setups, after asking
+#   ./setup.sh vm-share <vm>      share ~/Shared with a libvirt VM through virtiofs
+#
+# Run it as your own user. It asks for your password once.
+# Every run writes a log to ~/.local/state/dotfiles/ and ends with a summary to paste when something failed.
+set -o pipefail
+# shellcheck source-path=SCRIPTDIR
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OS_RELEASE_FILE="${OS_RELEASE_FILE:-/etc/os-release}"
+case "$(uname -s)" in
+	Darwin) OS=darwin ;;
+	Linux) OS=linux ;;
+	*) echo "Unsupported system: $(uname -s)" >&2; exit 1 ;;
+esac
+
+source "$REPO_DIR/setup/lib/os.sh"
+source "$REPO_DIR/setup/lib/core.sh"
+source "$REPO_DIR/setup/lib/pkg.sh"
+source "$REPO_DIR/setup/lib/fonts.sh"
+source "$REPO_DIR/setup/steps/common.sh"
+source "$REPO_DIR/setup/steps/linux.sh"
+source "$REPO_DIR/setup/steps/mac.sh"
+source "$REPO_DIR/setup/steps/kde.sh"
+source "$REPO_DIR/setup/steps/vm.sh"
+source "$REPO_DIR/setup/steps/cleanup.sh"
+
+LINUX_STEPS="system packages devtools asdf-migrate shell git editor services kde-look kde-panel"
+DARWIN_STEPS="homebrew brewfile devtools asdf-migrate shell git editor mac-apps mac-defaults"
+WITH_TUXEDO=0
+FORCE_DESKTOP="${FORCE_DESKTOP:-0}"
+ONLY=""
+SKIP=""
+COMMAND=steps
+COMMAND_ARGS=()
+
+usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		--list) COMMAND=list ;;
+		--only) ONLY="$2"; shift ;;
+		--only=*) ONLY="${1#*=}" ;;
+		--skip) SKIP="$2"; shift ;;
+		--skip=*) SKIP="${1#*=}" ;;
+		--dry-run) DRY_RUN=1 ;;
+		--tuxedo) WITH_TUXEDO=1 ;;
+		-h | --help) usage; exit 0 ;;
+		cleanup | vm-share) COMMAND="$1"; shift; COMMAND_ARGS=("$@"); break ;;
+		*) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+	esac
+	shift
+done
+
+if [[ "$(id -u)" == 0 ]]; then
+	echo "Run setup.sh as your own user, without sudo. It asks for your password when it needs root." >&2
+	exit 1
+fi
+
+if [[ "$OS" == darwin ]]; then ALL_STEPS="$DARWIN_STEPS"; else ALL_STEPS="$LINUX_STEPS"; fi
+if [[ "$COMMAND" == list ]]; then
+	printf '%s\n' $ALL_STEPS
+	exit 0
+fi
+
+PACKAGE_MANAGER="$(detect_package_manager)"
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$MISE_SHIMS:$HOME/.dotnet/tools:$HOME/go/bin:$PATH"
+[[ -x /opt/homebrew/bin/brew ]] && eval "$(/opt/homebrew/bin/brew shellenv)"
+[[ -x /usr/local/bin/brew && "$(uname -m)" == x86_64 ]] && eval "$(/usr/local/bin/brew shellenv)"
+
+selected_steps() {
+	local step
+	for step in $ALL_STEPS; do
+		[[ -z "$ONLY" || ",$ONLY," == *",$step,"* ]] || continue
+		[[ ",$SKIP," == *",$step,"* ]] && continue
+		echo "$step"
+	done
+}
+
+for name in ${ONLY//,/ } ${SKIP//,/ }; do
+	[[ " $ALL_STEPS " == *" $name "* ]] || { echo "Unknown step: $name (see ./setup.sh --list)" >&2; exit 1; }
+done
+
+mkdir -p "$STATE_DIR"
+exec > >(tee -a "$LOG_FILE") 2>&1
+trap 'rm -rf "$RUN_DIR"' EXIT
+say "setup.sh $(date '+%Y-%m-%d %H:%M') on $(system_description)"
+start_sudo || { echo "Could not get root; stopping." >&2; exit 1; }
+
+case "$COMMAND" in
+	cleanup) run_step cleanup ;;
+	vm-share) VM_NAME="${COMMAND_ARGS[0]}"; run_step vm-share ;;
+	*) for step in $(selected_steps); do run_step "$step"; done ;;
+esac
+print_summary
+[[ -s "$RUN_DIR/failed" ]] && exit 2
+exit 0

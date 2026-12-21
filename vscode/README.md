@@ -30,7 +30,7 @@ macOS checks are in the QA list.
    Use the Microsoft build of VS Code. The open-source builds cannot use some Microsoft
    extensions (for example the C# debugger).
 
-   Put bob's folder first in `PATH` (`.zshrc` and `.zshrc_mac.sh` already do this). On Linux
+   Put bob's folder first in `PATH` (`.zshrc` already does this). On Linux
    it is `$HOME/.local/share/bob/nvim-bin`. On macOS it is
    `"$HOME/Library/Application Support/bob/nvim-bin"`, because bob keeps its files there.
 
@@ -55,9 +55,9 @@ macOS checks are in the QA list.
        if it is there, and otherwise prints the command. They need Rust 1.87 or later, so use rustup
        if the distro's Rust is older.
      - fd: Debian and Ubuntu name the command `fdfind`, so the script links `~/.local/bin/fd` to it.
-   - It copies FiraCode Nerd Font from `../f/FiraCodeNerdFont` to your user font folder when it is
-     missing: `~/.local/share/fonts` on Linux, `~/Library/Fonts` on macOS. `settings.json` uses it
-     in the editor and the terminal.
+   - When FiraCode Nerd Font is missing, it downloads it from the Nerd Fonts GitHub release, checks
+     its sha256, and installs it in your user font folder: `~/.local/share/fonts` on Linux,
+     `~/Library/Fonts` on macOS. `settings.json` uses it in the editor and the terminal.
    - It runs `bob use` with the version in `../nvim/.nvim-version` when bob's Neovim is another
      version.
    - It links `/usr/local/bin/rg` to ripgrep with sudo, for Todo Tree (see below). It only links

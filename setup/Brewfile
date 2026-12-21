@@ -1,0 +1,53 @@
+# Homebrew packages for the Mac. setup.sh runs: brew bundle --file setup/Brewfile --no-upgrade
+
+# Command-line tools
+brew "git"
+brew "gh"
+brew "git-lfs"
+brew "git-delta"
+brew "lazygit"
+brew "zoxide"
+brew "lsd"
+brew "eza"
+brew "fzf"
+brew "ripgrep"
+brew "fd"
+brew "bat"
+brew "jq"
+brew "yq"
+brew "shellcheck"
+brew "shfmt"
+brew "fastfetch"
+brew "btop"
+brew "htop"
+brew "tealdeer"
+brew "wget"
+brew "xz"
+
+# Language tools (rustup comes from rustup.rs, see setup/steps/common.sh)
+brew "mise"
+brew "uv"
+brew "bob"
+brew "tree-sitter-cli"
+
+# Docker without Docker Desktop
+brew "colima"
+brew "docker"
+brew "docker-compose"
+brew "docker-buildx"
+
+# Apps
+cask "visual-studio-code"
+cask "google-chrome"
+cask "ghostty"
+cask "rectangle"
+cask "raycast"
+cask "dockdoor"
+cask "linearmouse"
+cask "stats"
+cask "monitorcontrol"
+cask "keka"
+
+# Fonts
+cask "font-fira-code-nerd-font"
+cask "font-fira-code"
