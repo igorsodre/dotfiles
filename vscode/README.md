@@ -7,7 +7,7 @@ macOS checks are in the QA list.
 - `settings.json`, `keybindings.json`: linked into VS Code's default profile.
 - `extensions.txt`: Marketplace extensions to install.
 - `extension/jb-services/`: a local extension that adds a JetBrains-like **Services** panel.
-- `install.sh`: links the files, installs the extensions, checks Neovim. When bob's Neovim works, it
+- `install.sh`: installs missing tools, links the files, installs the extensions, checks Neovim. When bob's Neovim works, it
   also writes that Neovim's full path into the repo `settings.json`
   (`vscode-neovim.neovimExecutablePaths.linux` or `.darwin`), because a VS Code started from the
   Dock or a menu does not see bob's `PATH`. Commit that change.
@@ -16,30 +16,37 @@ macOS checks are in the QA list.
 
 ## Install
 
-1. Install the tools.
+1. Install VS Code and a package manager.
 
    | | Linux (Arch) | macOS |
    |---|---|---|
    | VS Code | `yay -S visual-studio-code-bin` | `brew install --cask visual-studio-code` |
-   | Neovim, pinned | `sudo pacman -S bob` | `brew install bob` |
-   | Treesitter, search | `sudo pacman -S tree-sitter-cli ripgrep fd` | `brew install tree-sitter-cli ripgrep fd` |
-   | Browser for React debugging | `sudo pacman -S chromium` | `brew install --cask google-chrome` |
-
-   Then `bob use "$(cat ../nvim/.nvim-version)"`, and put bob's folder first in `PATH`
-   (`.zshrc` and `.zshrc_mac.sh` already do this):
-   `export PATH="$HOME/.local/share/bob/nvim-bin:$PATH"`.
+   | Package manager | pacman (built in) | Homebrew, from https://brew.sh |
 
    Use the Microsoft build of VS Code. The open-source builds cannot use some Microsoft
    extensions (for example the C# debugger).
 
-2. Close VS Code and run `./install.sh`.
+   Put bob's folder first in `PATH` (`.zshrc` and `.zshrc_mac.sh` already do this):
+   `export PATH="$HOME/.local/share/bob/nvim-bin:$PATH"`.
+
+2. Close VS Code and run `./install.sh` as your own user. Do not run it with `sudo`: it stops,
+   because as root it would set up root's home. It runs `sudo` itself where it needs root, and
+   sudo asks for your password.
+   - It installs the missing tools: git, python3, a C compiler, node, npm, curl, unzip, fd,
+     ripgrep, tree-sitter-cli, bob and a browser. On Arch it uses `sudo pacman -S --needed`. On
+     macOS it uses `brew install` and `brew install --cask google-chrome`; if Apple's Command
+     Line Tools are missing, it opens their installer and you run the script again afterwards.
+   - It runs `bob use` with the version in `../nvim/.nvim-version`.
+   - It links `/usr/local/bin/rg` to ripgrep with sudo, for Todo Tree (see below).
    - It moves your current `settings.json` and `keybindings.json` to `Code/User/backup-<date>/`
      and links the repo files in their place.
    - It moves old Neovim plugin data (the old lsp-zero setup) to `~/.local/share/nvim.backup-<date>`.
      Nothing is deleted.
+   - It checks the tools again, and the Caps Lock setting on KDE.
    - It ends with a "Needs attention" list when something is missing. Most items include the
      command that fixes them.
-   - `--skip-extensions` skips the extension installs.
+   - `--skip-extensions` skips the extension installs. `--no-install` installs no tools and only
+     reports what is missing.
 
 3. Do the manual steps that `install.sh` prints:
    - **Turn off Settings Sync**: Command Palette > "Settings Sync: Turn Off". The repo owns
@@ -52,10 +59,32 @@ macOS checks are in the QA list.
      - macOS: System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys. Pick each keyboard
        in the list at the top (the built-in one and the ABNT2 one) and set Caps Lock to Escape.
        macOS saves this per keyboard.
+     - Keep the system setting even though VS Code has its own Caps Lock shortcuts (below). It
+       stops the key from switching on capitals and makes it Escape in other apps.
    - **macOS key repeat**: `defaults write com.microsoft.VSCode ApplePressAndHoldEnabled -bool false`,
      then restart VS Code. Without it, holding `j` shows the accent menu instead of moving.
 
 To copy the setup to another machine: clone the dotfiles repo and run the same steps.
+
+### Caps Lock in VS Code
+
+On Linux, VS Code reads Caps Lock by its position on the keyboard, so the KDE remap to Escape does
+not reach VS Code's Escape shortcuts. (The macOS remap is expected to send a real Escape, so there
+the copies are not needed; untested.) `keybindings.json` holds a `[CapsLock]` copy of each default
+Escape shortcut, between the "Caps Lock twins" comments. `test/caps-lock-twins.mjs` writes them
+from VS Code's own list. Do not edit them by hand.
+
+When a VS Code update adds Escape shortcuts, the host suite check "every default Escape shortcut
+has a Caps Lock twin" fails and prints the command that rewrites the list.
+
+The other way, the setting `"keyboard.dispatch": "keyCode"`, was not used. With the Brazilian
+layout it moves shortcuts on punctuation keys, such as `Ctrl+;`, to other keys.
+
+### ripgrep for Todo Tree
+
+Todo Tree looks for ripgrep in places where VS Code no longer keeps it. `settings.json` points it
+at `/usr/local/bin/rg` on both systems, and `install.sh` links that path to ripgrep. On an Intel
+Mac, Homebrew already installs ripgrep there.
 
 ## Keymap ("Sodré" on top of the VSCode keymap)
 
@@ -187,11 +216,14 @@ has run on Linux so far.
   function/class text objects on a TypeScript fixture.
 - VS Code host suite (`test/host`): runs inside VS Code. Settings and extensions, Vim through
   vscode-neovim, and a Services group that starts two apps of a fixture monorepo, stops both at a
-  breakpoint, and stops them. Also Restart in run mode, Stop all, and deleting the group.
+  breakpoint, and stops them. Also Restart in run mode, Stop all, and deleting the group. It checks
+  that every default Escape shortcut has a Caps Lock twin and that Todo Tree's ripgrep path exists.
 - Keystroke suite (`test/keys`): starts VS Code with a DevTools port and sends real key events
   for Duplicate line, Join lines, Add cursor below, Back, tab switching, Hide all (side bar and
-  panel), Resume, and the Ctrl+W cases. It does not press Format, ESLint fix or Add cursor above.
+  panel), Resume, the Ctrl+W cases, and Caps Lock leaving insert mode. It does not press Format, ESLint fix or Add cursor above.
   The ABNT2 dead key is emulated, so try it by hand once.
-- `install.sh` in a temporary home, with a fake `code` command.
+- `install.sh` in a temporary home, with fake `code`, `sudo`, `bob`, `pacman` and `brew` commands
+  that only log their calls. It checks the `bob use` call, the ripgrep link, that `--no-install`
+  calls none of them, and that the script refuses to run as root.
 
 `./test.sh --quick` skips the keystroke suite and the `install.sh` test.

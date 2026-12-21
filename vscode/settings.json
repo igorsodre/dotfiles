@@ -129,5 +129,7 @@
 		"u",
 		"w"
 	],
-	"vscode-neovim.neovimExecutablePaths.linux": "/home/sodre/.local/share/bob/nvim-bin/nvim"
+	"vscode-neovim.neovimExecutablePaths.linux": "/home/sodre/.local/share/bob/nvim-bin/nvim",
+	"claudeCode.newLook": true,
+	"todo-tree.ripgrep.ripgrep": "/usr/local/bin/rg"
 }

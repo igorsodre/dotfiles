@@ -48,6 +48,7 @@ function knownExtensionSettingKeys() {
 	return keys;
 }
 
+const CAPS_LOCK_KEY = '[CapsLock]';
 const SETTINGS_OF_UNTESTED_EXTENSIONS = /^(firefox|xml|docker|color-highlight|auto-close-tag|redhat)\./;
 
 function checkSettings() {
@@ -63,6 +64,8 @@ function checkSettings() {
 	record('every repo setting is a known VS Code or extension setting', unknown.length === 0, unknown.join(', '));
 	record('inline debug values are on', configuration.get('debug.inlineValues') === 'on', configuration.get('debug.inlineValues'));
 	record('Copilot and chat AI features are off', configuration.get('chat.disableAIFeatures') === true);
+	const todoTreeRipgrep = configuration.get('todo-tree.ripgrep.ripgrep');
+	record('Todo Tree is given a ripgrep that exists', Boolean(todoTreeRipgrep) && fs.existsSync(todoTreeRipgrep), todoTreeRipgrep);
 }
 
 function checkExtensions() {
@@ -218,6 +221,25 @@ async function checkServices(folder) {
 	record('deleting the group removes it and its member configurations', launchAfterDelete.compounds.length === 0 && launchAfterDelete.configurations.length === 0, JSON.stringify(launchAfterDelete));
 }
 
+function parseJsonWithComments(text) {
+	return JSON.parse(text.replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[\]}])/g, '$1'));
+}
+
+async function checkCapsLockTwins() {
+	await vscode.commands.executeCommand('workbench.action.openDefaultKeybindingsFile');
+	const defaults = await waitFor(() => {
+		const editor = vscode.window.activeTextEditor;
+		return editor && editor.document.uri.scheme === 'vscode' && editor.document.getText();
+	}, 10000);
+	await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+	const escapeBindings = parseJsonWithComments(defaults).filter((binding) => binding.key === 'escape');
+	fs.writeFileSync(path.join(path.dirname(RESULT_FILE), 'default-escape-keybindings.json'), JSON.stringify(escapeBindings, null, 1));
+	const repoBindings = parseJsonWithComments(fs.readFileSync(path.join(path.dirname(process.env.REPO_SETTINGS), 'keybindings.json'), 'utf8'));
+	const twins = new Set(repoBindings.filter((binding) => binding.key === CAPS_LOCK_KEY).map((binding) => `${binding.command}|${binding.when || ''}`));
+	const missing = escapeBindings.filter((binding) => !twins.has(`${binding.command}|${binding.when || ''}`));
+	record('every default Escape shortcut has a Caps Lock twin', escapeBindings.length > 0 && missing.length === 0, `${escapeBindings.length} Escape shortcuts; ${missing.length} missing (${missing.map((binding) => binding.command).join(', ')}). Fix: node vscode/test/caps-lock-twins.mjs ${path.join(path.dirname(RESULT_FILE), 'default-escape-keybindings.json')}`);
+}
+
 async function checkSettingsSymlink() {
 	const settingsFile = process.env.USER_SETTINGS_FILE;
 	const before = fs.lstatSync(settingsFile).isSymbolicLink();
@@ -251,6 +273,7 @@ exports.run = async function run() {
 		await checkNeovim(editor).catch((error) => record('Vim checks ran to the end', false, error.message));
 		await checkServices(folder);
 		await checkSettingsSymlink();
+		await checkCapsLockTwins();
 	} catch (error) {
 		record('suite finished without an exception', false, error && error.stack);
 		return;

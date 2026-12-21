@@ -29,9 +29,12 @@ case "$(uname -s)" in
 		CODE_CLI="${CODE_CLI:-$(command -v code)}"
 		;;
 esac
-BOB_NVIM="${XDG_DATA_HOME:-$HOME/.local/share}/bob/nvim-bin/nvim"
+# bob's nvim-bin/nvim is a proxy that reads bob's files from XDG_DATA_HOME, which the tests replace, so use the real binary.
+BOB_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/bob"
+BOB_NVIM=""
+[[ -r "$BOB_DIR/used" ]] && BOB_NVIM="$BOB_DIR/$(tr -d '[:space:]' < "$BOB_DIR/used")/bin/nvim"
 if [[ -z "${NVIM_BIN:-}" ]]; then
-	if [[ -x "$BOB_NVIM" ]]; then NVIM_BIN="$BOB_NVIM"; else NVIM_BIN="$(command -v nvim)"; fi
+	if [[ -n "$BOB_NVIM" && -x "$BOB_NVIM" ]]; then NVIM_BIN="$BOB_NVIM"; else NVIM_BIN="$(command -v nvim)"; fi
 fi
 
 stage() { printf '\n== %s\n' "$1"; }
@@ -51,12 +54,13 @@ stage "Services extension unit tests"
 node --test "$TEST_DIR/unit/" || fail "unit tests"
 
 stage "Neovim ($NVIM_BIN)"
-nvim_version="$({ "$NVIM_BIN" --version 2>/dev/null || true; } | head -1 | sed -E 's/^NVIM v?([0-9.]+).*/\1/')"
+nvim_version="$({ "$NVIM_BIN" --version 2>/dev/null || true; } | sed -nE '1s/^NVIM v?([0-9.]+).*/\1/p')"
 pinned_version="$(tr -d '[:space:]' < "$REPO_DIR/nvim/.nvim-version")"
 [[ "$nvim_version" == "$pinned_version" ]] || echo "warn Neovim $nvim_version is not the pinned $pinned_version"
 "$NVIM_BIN" --headless "+Lazy! restore" +qa >"$WORK_DIR/lazy-restore.log" 2>&1 || { cat "$WORK_DIR/lazy-restore.log"; fail "Lazy restore (log printed above)"; }
-startup_output="$("$NVIM_BIN" --headless +qa 2>&1)"
-if [[ -n "$startup_output" ]]; then fail "Neovim prints on startup: $startup_output"; else echo "ok   Neovim starts without printing anything"; fi
+startup_status=0
+startup_output="$("$NVIM_BIN" --headless +qa 2>&1)" || startup_status=$?
+if [[ -n "$startup_output" || "$startup_status" != 0 ]]; then fail "Neovim startup (exit $startup_status): $startup_output"; else echo "ok   Neovim starts without printing anything"; fi
 "$NVIM_BIN" --headless -c "luafile $TEST_DIR/nvim/check.lua" -- "$TEST_DIR/fixtures/monorepo/packages/shared/src/sample.ts" 2>&1 || fail "Neovim checks"
 
 stage "Fixture monorepo"
@@ -85,7 +89,7 @@ prepare_user_dir() {
 	local user_dir="$1/User"
 	mkdir -p "$user_dir"
 	python3 -I - "$VSCODE_DIR/settings.json" "$WORK_DIR/settings-under-test.json" "$OS" "$NVIM_BIN" <<'PY'
-import json, sys
+import json, shutil, sys
 source, target, os_name, nvim = sys.argv[1:5]
 with open(source, encoding="utf-8") as handle:
     settings = json.load(handle)
@@ -98,6 +102,8 @@ settings.update({
     "workbench.welcomePage.walkthroughs.openOnInstall": False,
     f"vscode-neovim.neovimExecutablePaths.{os_name}": nvim,
 })
+if shutil.which("rg"):
+    settings["todo-tree.ripgrep.ripgrep"] = shutil.which("rg")
 with open(target, "w", encoding="utf-8") as handle:
     json.dump(settings, handle, indent="\t")
 PY

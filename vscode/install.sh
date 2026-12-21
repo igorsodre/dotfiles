@@ -1,14 +1,27 @@
 #!/usr/bin/env bash
 # Links this repo's VS Code and Neovim config into place on Linux or macOS.
-# Usage: vscode/install.sh [--skip-extensions]
+# Usage: vscode/install.sh [--skip-extensions] [--no-install]
+# Run it as your own user. It calls sudo only for pacman and the ripgrep link.
 set -euo pipefail
+
+if [[ "$(id -u)" == 0 ]]; then
+	echo "Run this script as your own user, without sudo. It asks for your password when it needs root." >&2
+	exit 1
+fi
 
 VSCODE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(dirname "$VSCODE_DIR")"
 NVIM_REPO_DIR="$REPO_DIR/nvim"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 SKIP_EXTENSIONS=0
-[[ "${1:-}" == "--skip-extensions" ]] && SKIP_EXTENSIONS=1
+INSTALL_PACKAGES=1
+for arg in "$@"; do
+	case "$arg" in
+		--skip-extensions) SKIP_EXTENSIONS=1 ;;
+		--no-install) INSTALL_PACKAGES=0 ;;
+		*) echo "Unknown option: $arg" >&2; exit 1 ;;
+	esac
+done
 
 case "$(uname -s)" in
 	Darwin) OS=darwin; USER_DIR="$HOME/Library/Application Support/Code/User" ;;
@@ -20,6 +33,8 @@ NVIM_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/nvim"
 BOB_NVIM="${XDG_DATA_HOME:-$HOME/.local/share}/bob/nvim-bin/nvim"
 PINNED_NVIM="$(tr -d '[:space:]' < "$NVIM_REPO_DIR/.nvim-version")"
 CODE_BIN="${CODE_BIN:-code}"
+TODO_TREE_RG="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get("todo-tree.ripgrep.ripgrep", ""))' "$VSCODE_DIR/settings.json" 2>/dev/null || true)"
+TODO_TREE_RG="${TODO_TREE_RG:-/usr/local/bin/rg}"
 
 PROBLEMS=()
 problem() { PROBLEMS+=("$1"); }
@@ -97,17 +112,13 @@ install_nvim() {
 }
 
 nvim_version_of() {
-	{ "$1" --version 2>/dev/null || true; } | head -1 | sed -E 's/^NVIM v?([0-9.]+).*/\1/'
+	{ "$1" --version 2>/dev/null || true; } | sed -nE '1s/^NVIM v?([0-9.]+).*/\1/p'
 }
 
 check_nvim() {
 	echo "Neovim check"
 	local bob_install="sudo pacman -S bob"
-	local ts_install="sudo pacman -S tree-sitter-cli"
-	local rg_install="sudo pacman -S ripgrep"
-	if [[ "$OS" == darwin ]]; then
-		bob_install="brew install bob"; ts_install="brew install tree-sitter-cli"; rg_install="brew install ripgrep"
-	fi
+	[[ "$OS" == darwin ]] && bob_install="brew install bob"
 	local nvim_bin=""
 	if [[ -x "$BOB_NVIM" ]]; then
 		nvim_bin="$BOB_NVIM"
@@ -142,8 +153,119 @@ check_nvim() {
 	else
 		info "nvim $version starts without errors"
 	fi
-	command -v tree-sitter >/dev/null 2>&1 || problem "tree-sitter CLI is missing (needed for treesitter parsers in terminal Neovim): $ts_install, then run: nvim '+Lazy build nvim-treesitter'"
-	command -v rg >/dev/null 2>&1 || problem "ripgrep is missing (needed for text search in terminal Neovim): $rg_install"
+}
+
+# Each line: command|what needs it|pacman package|Homebrew package ("clt" = Apple's Command Line Tools)
+REQUIRED_TOOLS=(
+	"git|lazy.nvim, to download the Neovim plugins|git|clt"
+	"python3|this script, to pack the Services extension|python|clt"
+	"cc|tree-sitter, to build the syntax parsers|base-devel|clt"
+	"node|the language servers in terminal Neovim|nodejs|node"
+	"npm|Mason, to install the TypeScript, ESLint and JSON language servers|npm|node"
+	"curl|Mason and bob, to download tools|curl|curl"
+	"unzip|Mason, to unpack some language servers|unzip|unzip"
+	"fd|file search in terminal Neovim|fd|fd"
+	"rg|text search in terminal Neovim and Todo Tree in VS Code|ripgrep|ripgrep"
+	"tree-sitter|the treesitter parsers in terminal Neovim|tree-sitter-cli|tree-sitter-cli"
+	"bob|installing the pinned Neovim|bob|bob"
+)
+
+has_chrome() {
+	if [[ "$OS" == darwin ]]; then
+		[[ -d "/Applications/Google Chrome.app" ]]
+	else
+		command -v google-chrome-stable >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || command -v google-chrome >/dev/null 2>&1
+	fi
+}
+
+# /usr/bin/git and friends exist on every Mac, but they only open an installer until the Command Line Tools are installed.
+has_tool() {
+	local name="$1" mac_package="$2"
+	if [[ "$OS" == darwin && "$mac_package" == clt ]]; then
+		xcode-select -p >/dev/null 2>&1
+	else
+		command -v "$name" >/dev/null 2>&1
+	fi
+}
+
+missing_packages() {
+	local line name purpose arch_package mac_package
+	for line in "${REQUIRED_TOOLS[@]}"; do
+		IFS='|' read -r name purpose arch_package mac_package <<<"$line"
+		has_tool "$name" "$mac_package" && continue
+		if [[ "$OS" == darwin ]]; then
+			[[ "$mac_package" == clt ]] || echo "$mac_package"
+		else
+			echo "$arch_package"
+		fi
+	done | sort -u
+}
+
+install_packages() {
+	echo "Installing missing tools"
+	local packages=()
+	local package
+	while IFS= read -r package; do
+		[[ -n "$package" ]] && packages+=("$package")
+	done < <(missing_packages)
+	if [[ "$OS" == darwin ]]; then
+		if ! xcode-select -p >/dev/null 2>&1; then
+			xcode-select --install >/dev/null 2>&1 || true
+			info "macOS opened the Command Line Tools installer. Finish it, then run this script again."
+		fi
+		if ! command -v brew >/dev/null 2>&1; then
+			info "Homebrew is missing, so nothing else can be installed. See https://brew.sh"
+			return
+		fi
+		(( ${#packages[@]} )) && { brew install "${packages[@]}" || info "brew install failed (see above)"; }
+		has_chrome || brew install --cask google-chrome || info "brew install --cask google-chrome failed (see above)"
+	elif command -v pacman >/dev/null 2>&1; then
+		has_chrome || packages+=(chromium)
+		if (( ${#packages[@]} )); then
+			info "sudo pacman -S --needed ${packages[*]}"
+			sudo pacman -S --needed "${packages[@]}" || info "pacman failed (see above)"
+		fi
+	else
+		info "No pacman or Homebrew found. Install the tools listed under Needs attention by hand."
+	fi
+	if command -v bob >/dev/null 2>&1 && [[ -z "$(nvim_version_of "$BOB_NVIM")" ]]; then
+		info "bob use $PINNED_NVIM"
+		bob use "$PINNED_NVIM" || info "bob use $PINNED_NVIM failed (see above)"
+	fi
+	if [[ ! -x "$TODO_TREE_RG" ]] && command -v rg >/dev/null 2>&1; then
+		info "linking $TODO_TREE_RG to $(command -v rg) for Todo Tree (sudo)"
+		sudo mkdir -p "$(dirname "$TODO_TREE_RG")" && sudo ln -sfn "$(command -v rg)" "$TODO_TREE_RG" || info "could not create $TODO_TREE_RG"
+	fi
+}
+
+check_tools() {
+	echo "Other tools"
+	local line name purpose arch_package mac_package
+	for line in "${REQUIRED_TOOLS[@]}"; do
+		IFS='|' read -r name purpose arch_package mac_package <<<"$line"
+		if has_tool "$name" "$mac_package"; then
+			info "ok: $name"
+		elif [[ "$OS" == darwin && "$mac_package" == clt ]]; then
+			problem "$name is missing (needed by $purpose): xcode-select --install"
+		elif [[ "$OS" == darwin ]]; then
+			problem "$name is missing (needed by $purpose): brew install $mac_package"
+		else
+			problem "$name is missing (needed by $purpose): sudo pacman -S $arch_package"
+		fi
+	done
+	# Todo Tree cannot find the ripgrep that ships inside VS Code, so settings.json points it at this path on both systems.
+	if [[ ! -x "$TODO_TREE_RG" ]]; then
+		if command -v rg >/dev/null 2>&1; then
+			problem "Todo Tree needs ripgrep at $TODO_TREE_RG: sudo mkdir -p $(dirname "$TODO_TREE_RG") && sudo ln -sfn $(command -v rg) $TODO_TREE_RG"
+		else
+			problem "Todo Tree needs ripgrep at $TODO_TREE_RG. Install ripgrep first (see above), then run this script again."
+		fi
+	else
+		info "ok: ripgrep for Todo Tree at $TODO_TREE_RG"
+	fi
+	if [[ "$OS" == linux && "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && ! grep -Eqs 'caps:(escape|swapescape)' "${XDG_CONFIG_HOME:-$HOME/.config}/kxkbrc"; then
+		problem "Caps Lock is not set to Escape yet (see Manual steps above)."
+	fi
 }
 
 check_browser() {
@@ -181,10 +303,12 @@ STEPS
 	fi
 }
 
+if [[ "$INSTALL_PACKAGES" == 1 ]]; then install_packages; fi
 install_vscode_files
 if [[ "$SKIP_EXTENSIONS" == 0 ]]; then install_extensions; fi
 install_nvim
 check_nvim
+check_tools
 check_browser
 print_manual_steps
 

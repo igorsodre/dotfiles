@@ -172,6 +172,15 @@ async function runChecks(cdp) {
 	record('insert-mode Ctrl+W keeps the editor open', readState().tabs.includes('sample.ts'), readState().tabs);
 	await press(cdp, 'Escape');
 
+	await helper('resetSample', { line: totalLine, character: sample[totalLine].indexOf('total') });
+	await press(cdp, 'i');
+	await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'CapsLock', windowsVirtualKeyCode: 27 });
+	await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'CapsLock', windowsVirtualKeyCode: 27 });
+	await sleep(250);
+	await typeText(cdp, 'x');
+	state = await waitState((current) => current.sampleLines && current.sampleLines[totalLine].includes('consttotal'), 5000);
+	record('Caps Lock remapped to Escape by the OS leaves insert mode', Boolean(state), readState().sampleLines[totalLine]);
+
 	await helper('resetSample', { line: 0 });
 	await press(cdp, IS_MAC ? 'meta+w' : 'ctrl+w');
 	state = await waitState((current) => !current.tabs.includes('sample.ts'));
