@@ -425,11 +425,12 @@ for _, case in ipairs({
     { "if reads JSX text with an apostrophe after case and before a tag", "typescriptreact", "Function", "function Card() {\n  BODY(<p>The use case's {on && (<b>d'</b>\n    , BODY)}</p>);\n}" },
     { "if ignores a Python dict on the header line", "python", "Function", "def f(opts={\n    'a': 1,\n}):\n    return opts" },
     { "if ignores a Lua table on the header line", "lua", "Function", "function m() return {\n    a = 1,\n} end" },
+    { "if ignores a Vim dictionary", "viml", "Function", "function! F()\n  let d = {\n    \\ 'a': 1,\n    \\ }\nendfunction" },
     { "if ignores a Ruby hash on the header line", "ruby", "Method", "def f(opts = {\n  a: 1,\n})\n  opts\nend" },
 }) do
     check_body(unpack(case))
 end
-for _, extension in ipairs({ "py", "lua", "rb" }) do
+for _, extension in ipairs({ "py", "lua", "rb", "vim", "vimrc", "ideavimrc", "gvim", "ideavim", "exrc" }) do
     local unnamed = scratch_buffer("", { "f({", "  a", "})" })
     vim.cmd("noautocmd file " .. vim.fn.tempname() .. "." .. extension)
     check("if finds no body in a ." .. extension .. " file without a filetype", body(unnamed, { kind = "Function", start = 0, finish = 2, children = {} }, 0, "function") == "nil-nil")

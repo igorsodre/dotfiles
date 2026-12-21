@@ -107,6 +107,7 @@ done
 ```
 
 Auto Rename Tag must go: `editor.linkedEditing` does the same job, and both could edit a tag at once.
+`xadillax.viml` replaces `dunstontc.viml`, which was last updated in 2018.
 The Angular Language Service must go too: with it, the first "add cursor below" in a file did nothing in
 the tests.
 
@@ -171,16 +172,20 @@ VS Code runs a real Neovim with the config in `../nvim`. The same config runs in
 - **Select function or method**: `vaf`/`vif` (whole function / its body), `vac`/`vic` (class). They
   also work with operators: `daf`, `yif`, `cif`. They use the language server's document symbols, so
   `af`/`ac` work in any language with a symbol provider (tried with pyright and Roslyn). `if`/`ic`
-  need a body in `{ }` that spans several lines, with the `{` at the end of its line; Python, Lua
-  and Ruby have none. Without one, the message says the function or class has no multi-line { }
-  body. An arrow function that returns an expression, such as `() => foo(...)` or `() => <div/>`,
-  has no body for `if`, even when the expression spans several lines. In JavaScript and TypeScript a
-  variable, a constant, or a class or object property counts as a function when its value is an
-  arrow function or a function expression (also `async`, and also when wrapped in a call such as
-  `memo(...)` or `useCallback(...)`); a `=>` in its type does not count. With no match, the operator
-  is cancelled and a message says why, including an LSP timeout or error. Known limit: `if` can
-  select too few lines when JSX text has an apostrophe right after an opening tag, or when a
-  template literal that spans lines has another one inside it.
+  need a body in `{ }` that spans several lines, with the `{` at the end of its line; Python, Lua,
+  Ruby and Vim script have none. Without one, the message says the function or class has no
+  multi-line { } body. In a Vim file, one line that the language server cannot read, such as
+  `sethandler` in `.ideavimrc` or a Vim9 `def`, hides every function in that file. An arrow function
+  that returns an expression, such as `() => foo(...)` or `() => <div/>`, has no body for `if`, even
+  when the expression spans several lines. In JavaScript and TypeScript a variable, a constant, or a
+  class or object property counts as a function when its value is an arrow function or a function
+  expression (also `async`, and also when wrapped in a call such as `memo(...)` or
+  `useCallback(...)`); a `=>` in its type does not count. With no match, the operator is cancelled
+  and a message says why, including an LSP timeout or error. Known limit: `if` can select too few
+  lines when JSX text has an apostrophe right after an opening tag, or when a template literal that
+  spans lines has another one inside it. In C#, a `=>` method that returns a multi-line `{ }`
+  initializer selects the initializer. A lone `}` inside a multi-line string of C#, C++, Java or
+  Rust also ends the body too early.
 - Other text objects come from nvim-various-textobjs with its default keys, for example
   `ii`/`ai` (indentation), `im`/`am` (one member of a call chain), `iq`/`aq` (any quote).
   `iv`/`av` is the camelCase or snake_case segment, as in the old config. The plugin's one-key

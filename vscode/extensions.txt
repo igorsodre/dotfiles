@@ -28,3 +28,4 @@ patcx.vscode-nuget-gallery
 quicktype.quicktype
 redhat.vscode-yaml
 ritwickdey.liveserver
+xadillax.viml

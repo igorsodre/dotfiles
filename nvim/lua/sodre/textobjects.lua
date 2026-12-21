@@ -9,7 +9,10 @@ local JS_TS = {
     javascript = true, typescript = true, javascriptreact = true, typescriptreact = true,
     js = true, jsx = true, mjs = true, cjs = true, ts = true, tsx = true, mts = true, cts = true,
 }
-local BRACELESS = { python = true, lua = true, ruby = true, py = true, pyi = true, rb = true }
+local BRACELESS = {
+    python = true, lua = true, ruby = true, vim = true, viml = true,
+    py = true, pyi = true, rb = true, vimrc = true, ideavimrc = true, gvim = true, ideavim = true, exrc = true,
+}
 local RUST = { rust = true, rs = true }
 local QUOTE_KEYWORDS = { case = true, ["return"] = true, ["else"] = true, typeof = true, ["in"] = true }
 local CONTRACTIONS = { s = true, re = true, ll = true, ve = true, d = true }
