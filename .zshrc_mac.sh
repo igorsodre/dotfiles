@@ -6,7 +6,9 @@ if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]
 fi
 
 export PATH="$PATH:$HOME/.local/bin/"
-alias vim='lvim'
+export PATH="$HOME/.local/share/bob/nvim-bin:$PATH"
+alias vim='nvim'
+export EDITOR='nvim'
 
 # . $HOME/.asdf/asdf.sh
 

@@ -80,6 +80,10 @@ ln -s ~/Documents/Projects/dotfiles/.ideavimrc ~/.ideavimrc
 mkdir -p ~/.config/
 # cp ~/Documents/Projects/dotfiles/init.vim ~/.config/nvim/
 ln -s ~/Documents/Projects/dotfiles/nvim ~/.config/nvim
+# Neovim is pinned with bob (version in nvim/.nvim-version); VS Code setup is in vscode/README.md
+yay -S bob tree-sitter-cli fd chromium --noconfirm
+bob use "$(cat ~/Documents/Projects/dotfiles/nvim/.nvim-version)"
+~/Documents/Projects/dotfiles/vscode/install.sh
 # curl -fLo ~/.local/share/nvim/site/autoload/plug.vim --create-dirs https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim
 
 #mkdir -p ~/.config/lvim/

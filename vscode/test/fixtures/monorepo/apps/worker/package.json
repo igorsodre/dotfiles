@@ -1,0 +1,9 @@
+{
+	"name": "worker",
+	"dependencies": {
+		"@temporalio/worker": "^1.11.0"
+	},
+	"scripts": {
+		"start": "node src/worker.js"
+	}
+}

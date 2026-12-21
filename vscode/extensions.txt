@@ -1,0 +1,15 @@
+# One Marketplace id per line; install.sh installs each one.
+asvetliakov.vscode-neovim
+dbaeumer.vscode-eslint
+esbenp.prettier-vscode
+usernamehw.errorlens
+yoavbls.pretty-ts-errors
+ipatalas.vscode-postfix-ts
+eamodio.gitlens
+gruntfuggly.todo-tree
+alefragnani.numbered-bookmarks
+anweber.vscode-httpyac
+streetsidesoftware.code-spell-checker
+vitest.explorer
+anthropic.claude-code
+pkief.material-icon-theme

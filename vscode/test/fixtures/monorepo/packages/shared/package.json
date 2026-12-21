@@ -1,0 +1,6 @@
+{
+	"name": "@fixture/shared",
+	"scripts": {
+		"test": "node -e \"console.log('ok')\""
+	}
+}

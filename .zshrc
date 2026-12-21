@@ -6,6 +6,7 @@ if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]
 fi
 
 export PATH="$PATH:$HOME/.local/bin/"
+export PATH="$HOME/.local/share/bob/nvim-bin:$PATH"
 
 if command -v nvim >&2; then
   alias vim='nvim'

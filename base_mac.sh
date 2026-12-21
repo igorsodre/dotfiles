@@ -1,6 +1,10 @@
 brew install asdf
 
-brew install neovim
+# Neovim is pinned with bob (version in nvim/.nvim-version); VS Code setup is in vscode/README.md
+brew install bob tree-sitter-cli ripgrep fd
+bob use "$(cat ~/Documents/Projects/dotfiles/nvim/.nvim-version)"
+brew install --cask visual-studio-code google-chrome
+~/Documents/Projects/dotfiles/vscode/install.sh
 
 # Para mover monitores -> Shift it
 

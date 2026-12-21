@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test stand-in for pnpm: runs package.json scripts with Node's built-in runner.
+if [ "$1" = "run" ]; then shift; fi
+exec node --run "$@"

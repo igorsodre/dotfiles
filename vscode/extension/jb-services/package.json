@@ -1,0 +1,45 @@
+{
+	"name": "jb-services",
+	"displayName": "Services (JetBrains style)",
+	"description": "A Services panel that lists package scripts and launch configurations, with debug, run, stop, restart and groups.",
+	"publisher": "sodre",
+	"version": "0.1.0",
+	"license": "MIT",
+	"engines": { "vscode": "^1.90.0" },
+	"main": "./extension.js",
+	"activationEvents": ["onStartupFinished"],
+	"contributes": {
+		"viewsContainers": {
+			"panel": [{ "id": "jbServices", "title": "Services", "icon": "media/services.svg" }]
+		},
+		"views": {
+			"jbServices": [{ "id": "jbServices.tree", "name": "Services" }]
+		},
+		"commands": [
+			{ "command": "jbServices.refresh", "title": "Refresh", "category": "Services", "icon": "$(refresh)" },
+			{ "command": "jbServices.debug", "title": "Debug", "category": "Services", "icon": "$(debug-alt)" },
+			{ "command": "jbServices.run", "title": "Run without debugging", "category": "Services", "icon": "$(run)" },
+			{ "command": "jbServices.stop", "title": "Stop", "category": "Services", "icon": "$(debug-stop)" },
+			{ "command": "jbServices.restart", "title": "Restart", "category": "Services", "icon": "$(debug-restart)" },
+			{ "command": "jbServices.stopAll", "title": "Stop all", "category": "Services", "icon": "$(stop-circle)" },
+			{ "command": "jbServices.newGroup", "title": "New group…", "category": "Services", "icon": "$(add)" },
+			{ "command": "jbServices.deleteGroup", "title": "Delete group", "category": "Services" },
+			{ "command": "jbServices.pick", "title": "Debug a service…", "category": "Services" },
+			{ "command": "jbServices.focusCallStack", "title": "Focus Call Stack view", "category": "Services" }
+		],
+		"menus": {
+			"view/title": [
+				{ "command": "jbServices.newGroup", "when": "view == jbServices.tree", "group": "navigation@1" },
+				{ "command": "jbServices.stopAll", "when": "view == jbServices.tree", "group": "navigation@2" },
+				{ "command": "jbServices.refresh", "when": "view == jbServices.tree", "group": "navigation@3" }
+			],
+			"view/item/context": [
+				{ "command": "jbServices.debug", "when": "view == jbServices.tree && viewItem =~ /\\.(stopped|partial)$/", "group": "inline@1" },
+				{ "command": "jbServices.run", "when": "view == jbServices.tree && viewItem =~ /^(script|config)\\.stopped$/", "group": "inline@2" },
+				{ "command": "jbServices.restart", "when": "view == jbServices.tree && viewItem =~ /\\.(running|partial)$/", "group": "inline@1" },
+				{ "command": "jbServices.stop", "when": "view == jbServices.tree && viewItem =~ /\\.(running|partial)$/", "group": "inline@2" },
+				{ "command": "jbServices.deleteGroup", "when": "view == jbServices.tree && viewItem =~ /^group\\./", "group": "9_delete" }
+			]
+		}
+	}
+}

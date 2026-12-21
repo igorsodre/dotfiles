@@ -1,0 +1,197 @@
+# VS Code setup that replaces Rider / WebStorm
+
+This folder makes VS Code behave like the JetBrains IDEs with the "Sodré" keymap and IdeaVim,
+for TypeScript work. It is written for Linux and macOS. So far it is tested on Linux only; the
+macOS checks are in the QA list.
+
+- `settings.json`, `keybindings.json`: linked into VS Code's default profile.
+- `extensions.txt`: Marketplace extensions to install.
+- `extension/jb-services/`: a local extension that adds a JetBrains-like **Services** panel.
+- `install.sh`: links the files, installs the extensions, checks Neovim. When bob's Neovim works, it
+  also writes that Neovim's full path into the repo `settings.json`
+  (`vscode-neovim.neovimExecutablePaths.linux` or `.darwin`), because a VS Code started from the
+  Dock or a menu does not see bob's `PATH`. Commit that change.
+- `test.sh`: automated tests (see "Tests").
+- `../nvim/`: one Neovim config for VS Code (through vscode-neovim) and for the terminal.
+
+## Install
+
+1. Install the tools.
+
+   | | Linux (Arch) | macOS |
+   |---|---|---|
+   | VS Code | `yay -S visual-studio-code-bin` | `brew install --cask visual-studio-code` |
+   | Neovim, pinned | `sudo pacman -S bob` | `brew install bob` |
+   | Treesitter, search | `sudo pacman -S tree-sitter-cli ripgrep fd` | `brew install tree-sitter-cli ripgrep fd` |
+   | Browser for React debugging | `sudo pacman -S chromium` | `brew install --cask google-chrome` |
+
+   Then `bob use "$(cat ../nvim/.nvim-version)"`, and put bob's folder first in `PATH`
+   (`.zshrc` and `.zshrc_mac.sh` already do this):
+   `export PATH="$HOME/.local/share/bob/nvim-bin:$PATH"`.
+
+   Use the Microsoft build of VS Code. The open-source builds cannot use some Microsoft
+   extensions (for example the C# debugger).
+
+2. Close VS Code and run `./install.sh`.
+   - It moves your current `settings.json` and `keybindings.json` to `Code/User/backup-<date>/`
+     and links the repo files in their place.
+   - It moves old Neovim plugin data (the old lsp-zero setup) to `~/.local/share/nvim.backup-<date>`.
+     Nothing is deleted.
+   - It ends with a "Needs attention" list when something is missing. Most items include the
+     command that fixes them.
+   - `--skip-extensions` skips the extension installs.
+
+3. Do the manual steps that `install.sh` prints:
+   - **Turn off Settings Sync**: Command Palette > "Settings Sync: Turn Off". The repo owns
+     the settings now. A change you make in the VS Code UI is written to the repo file, because it
+     is a link. Commit it like any other change.
+   - **Caps Lock as Escape** (system wide):
+     - KDE: System Settings > Keyboard > Key Bindings > "Caps Lock behavior" > "Make Caps Lock an
+       additional Esc". Or `kwriteconfig6 --file kxkbrc --group Layout --key Options caps:escape`,
+       then log out and back in.
+     - macOS: System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys. Pick each keyboard
+       in the list at the top (the built-in one and the ABNT2 one) and set Caps Lock to Escape.
+       macOS saves this per keyboard.
+   - **macOS key repeat**: `defaults write com.microsoft.VSCode ApplePressAndHoldEnabled -bool false`,
+     then restart VS Code. Without it, holding `j` shows the accent menu instead of moving.
+
+To copy the setup to another machine: clone the dotfiles repo and run the same steps.
+
+## Keymap ("Sodré" on top of the VSCode keymap)
+
+Rider's "Sodré" keymap is `~/.config/JetBrains/Rider<version>/keymaps/Sodré.xml`. It is built on
+JetBrains' "VSCode" keymap, so VS Code already has the base. Only its overrides are ported.
+
+| Action | Linux | macOS | Note |
+|---|---|---|---|
+| Back | Shift+F12 | Shift+F12 | Replaces "Go to References" |
+| Duplicate line | Ctrl+Shift+D | Cmd+Shift+D | Replaces "Show Run and Debug" |
+| Join lines | Ctrl+J | Cmd+J | Replaces "Toggle Panel" |
+| Hide all tool windows | Ctrl+; then Ctrl+H | Cmd+; then Cmd+H | Closes the panel and both side bars |
+| Resume (debugger) | F6 | F6 | Only while paused |
+| Add cursor above/below | Ctrl+Shift+Up/Down | Cmd+Shift+Up/Down | On macOS this replaces "select to the start/end of the file"; Option+Cmd+Up/Down also adds a cursor |
+| Next/previous tab | Ctrl+PageDown/PageUp | Cmd+Option+Right/Left, or Cmd+Shift+]/[ | VS Code default, same keys as JetBrains' macOS keymap |
+| Format | Shift+Alt+F | Shift+Option+F | |
+| ESLint fix | Shift+Alt+D | Shift+Option+D | |
+
+Not ported, VS Code keeps its default: Ctrl+Shift+G (inline chat in Rider, Source Control in
+VS Code) and Ctrl+Shift+[ (collapse to definitions in Rider, fold in VS Code).
+
+## Vim (vscode-neovim)
+
+VS Code runs a real Neovim with the config in `../nvim`. The same config runs in the terminal.
+
+- From `.ideavimrc`: leader is `,`, the dead-key mark jumps (`à` = `` `a ``, `á` = `'a`, and so
+  on, for the ABNT2 keyboard), `n`/`N` centred, surround, ReplaceWithRegister (`gr`),
+  argument text object (`aa`/`ia`), system clipboard with `cp`/`cP`/`cv`/`cV`, and `gc` to
+  comment (built into Neovim, so vim-commentary is not needed).
+- Insert mode like IdeaVim: Ctrl+W goes to the end of the word (`<Esc>ea`), Ctrl+B to its start
+  (`<Esc>bi`). In normal mode Ctrl+W closes the editor tab, as in Rider.
+- Which Ctrl keys go to Vim and which to VS Code is set in `vscode-neovim.ctrlKeysForNormalMode`
+  and `ctrlKeysForInsertMode` in `settings.json`. The lists start from your `sethandler` lines,
+  with these differences: insert-mode Ctrl+E stays with VS Code (Emmet expand on Linux), Ctrl+\
+  stays with VS Code because vscode-neovim cannot take it, and normal mode also sends Ctrl+/,
+  Ctrl+Backspace and Ctrl+Delete to Vim.
+- From `.vimrc`: `:W`/`:Q` typos, `,p` paste without losing the register, `,y`/`,Y` copy to the
+  system clipboard, `,s` replace the word under the cursor, `,a`/`,d` previous/next editor,
+  `,h`/`,v` split, yank highlight, persistent undo.
+- **Select function or method**: `vaf`/`vif` (whole function / its body), `vac`/`vic` (class).
+  They also work with operators: `daf`, `yif`, `cif`. They use the language server's symbols, so
+  `af`/`ac` work in any language with a symbol provider. `if`/`ic` need a body in `{ }` whose
+  `{` ends its line. A `const` counts as a function when its value is an arrow function or a
+  function expression, also when wrapped in a call such as `memo(...)` or `useCallback(...)`.
+  With no match, the operator is cancelled and a message says why.
+- Other text objects come from nvim-various-textobjs with its default keys, for example
+  `ii`/`ai` (indentation), `im`/`am` (one member of a call chain), `iq`/`aq` (any quote).
+  `iv`/`av` is the camelCase or snake_case segment, as in the old config. The plugin's one-key
+  maps (`r`, `R`, `C`, `n`, `L`, `Q`, `|`, `!`, `.`, `gw`, `gW`, `gG`, `g;`) are turned off, so
+  those keys keep their Vim meaning in visual and operator-pending mode.
+- Terminal-only plugins (file tree, Telescope, completion, LSP, treesitter, theme) do not load
+  inside VS Code.
+
+Neovim is pinned in two places so an update does not break it again:
+`../nvim/.nvim-version` (the Neovim version, through bob) and `../nvim/lazy-lock.json` (the
+plugin commits). To update on purpose: run `:Lazy update` in Neovim, run `./test.sh`, and commit
+the new lock file if the tests pass.
+
+## Debugging several apps at once (Services panel)
+
+The **Services** panel sits in the bottom panel, next to Terminal. The status bar shows how many
+services are running; click it for a quick list.
+
+- It reads the package list of `pnpm-workspace.yaml` (or npm/yarn `workspaces`) and lists the
+  `package.json` scripts of each package it matches. Patterns can use `*`, `**` (up to 4 folder
+  levels), `{a,b}` and `!` exclusions. It also lists your `launch.json` configurations and
+  compounds.
+- A stopped script or configuration has Debug and Run buttons; a stopped group has Debug. A
+  running item has Stop and Restart. Restart keeps the mode it was started in.
+- A script runs as `pnpm run <script>` in a JavaScript Debug Terminal, so the debugger attaches
+  to the Node processes the script starts. `--debug` is not needed. The tests cover a plain
+  `node` script; attaching to each restart of `nest start --watch` is expected but not tested yet
+  (Mac QA list).
+- **Groups**: "New Group" saves a set of services you start and stop together (like a JetBrains
+  compound run configuration). It is saved in the repo's `.vscode/launch.json` as a compound,
+  and that path is added to `.git/info/exclude`, so git does not show it. The group goes to VS
+  Code's workspace storage instead when `launch.json` is tracked by git, a `.gitignore` rule
+  keeps it visible to git, the file has comments or entries you wrote, it cannot be parsed or
+  written, or git cannot be run. The Services log says which. Deleting a group removes only
+  what the panel wrote; your own compounds are left alone.
+- Packages that depend on `@temporalio/worker` get `TEMPORAL_DEBUG=1`. Temporal's docs say this
+  stops breakpoints in workflow code from hitting the workflow task timeout; this is not tested
+  here yet.
+- A Vite `dev` script also opens Chrome with the debugger attached when Vite prints its
+  `Local:` URL. Other services' URLs do not open Chrome. This part is not tested yet: the Linux machine had no Chrome.
+  It is on the Mac QA list.
+- Each VS Code window has its own Services panel for its own monorepo. There is no view across
+  windows.
+
+## What does not migrate
+
+These JetBrains features have no free equivalent in VS Code that I found, or only a partial one:
+
+- Debugger: "Jump to line" / "Set next statement" and field watchpoints (data breakpoints).
+  VS Code's JavaScript debugger does not report support for either. Also "Force return",
+  "Disable until another breakpoint is hit" and "Remove once hit".
+- Refactoring: Safe Delete, Change Signature, Type Hierarchy. "Find All References" and
+  "Call Hierarchy" exist.
+- Changelists (VS Code has one change list plus staging) and shelving (use `git stash`).
+- `ideajoin` (smart join lines in Vim). `J` joins plainly.
+- Moving panels to match JetBrains: VS Code stores view positions in its internal database, not in
+  `settings.json`, so the repo cannot carry them. Drag views by hand once if you want.
+- Cross-window Services view (see above).
+
+## C# (notes only, nothing is set up)
+
+- **C# extension** (`ms-dotnettools.csharp`): free, MIT source, Roslyn language server. Its
+  debugger (vsdbg) is licensed only for Microsoft builds of VS Code.
+- **C# Dev Kit**: adds a solution explorer and test explorer. Under the Visual Studio Community
+  licence terms it is free for individuals, academic use, open-source work, and organisations
+  with up to 5 users; other companies need a Visual Studio subscription.
+- **DotRush**: MIT, open-source debugger (netcoredbg), works in open-source VS Code builds.
+- In Neovim: `roslyn.nvim` (language server) and `easy-dotnet.nvim` (build, test, debug).
+- JetBrains has a free non-commercial licence for Rider and WebStorm (individuals, sends
+  telemetry, not for paid work), and a perpetual fallback licence after 12 months of paid use.
+- ReSharper for VS Code was announced with a free non-commercial tier (not checked).
+
+## Tests
+
+`./test.sh` runs in throwaway folders: your real VS Code and Neovim data are not used. The
+Neovim stage reads `../nvim/lazy-lock.json` and may rewrite it with the same content. Extensions
+and plugins are cached in `~/.cache/dotfiles-vscode-test`. It is written for Linux and macOS and
+has run on Linux so far.
+
+- Static checks: the JSON files parse, five overrides (duplicate line, join lines, hide all,
+  add cursor above and below) have a Linux and a macOS binding, the Ctrl-key lists.
+- Unit tests of the Services extension (`node --test test/unit/`).
+- Neovim: plugins restored from the lock file, startup prints nothing, mappings, and the
+  function/class text objects on a TypeScript fixture.
+- VS Code host suite (`test/host`): runs inside VS Code. Settings and extensions, Vim through
+  vscode-neovim, and a Services group that starts two apps of a fixture monorepo, stops both at a
+  breakpoint, and stops them. Also Restart in run mode, Stop all, and deleting the group.
+- Keystroke suite (`test/keys`): starts VS Code with a DevTools port and sends real key events
+  for Duplicate line, Join lines, Add cursor below, Back, tab switching, Hide all (side bar and
+  panel), Resume, and the Ctrl+W cases. It does not press Format, ESLint fix or Add cursor above.
+  The ABNT2 dead key is emulated, so try it by hand once.
+- `install.sh` in a temporary home, with a fake `code` command.
+
+`./test.sh --quick` skips the keystroke suite and the `install.sh` test.

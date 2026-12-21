@@ -1,0 +1,43 @@
+// Overrides from the JetBrains "Sodré" keymap plus earlier VS Code choices.
+// User keybindings ignore the "mac"/"linux" fields, so Mac variants are separate entries guarded by isMac.
+[
+	{ "key": "shift+alt+f", "command": "-filesExplorer.findInFolder", "when": "explorerResourceIsFolder && explorerViewletVisible && filesExplorerFocus && !inputFocus" },
+	{ "key": "shift+alt+f", "command": "editor.action.formatDocument", "when": "editorHasDocumentFormattingProvider && editorTextFocus && !editorReadonly" },
+	{ "key": "ctrl+shift+i", "command": "-editor.action.formatDocument", "when": "editorHasDocumentFormattingProvider && editorTextFocus && !editorReadonly" },
+	{ "key": "ctrl+e", "command": "-workbench.action.quickOpen" },
+	{ "key": "ctrl+e", "command": "editor.emmet.action.expandAbbreviation", "when": "!isMac && editorTextFocus && neovim.mode == insert" },
+	{ "key": "tab", "command": "-editor.emmet.action.expandAbbreviation", "when": "config.emmet.triggerExpansionOnTab && editorTextFocus && !editorReadonly && !editorTabMovesFocus" },
+	{ "key": "alt+r alt+w", "command": "editor.emmet.action.wrapWithAbbreviation" },
+	{ "key": "shift+alt+d", "command": "eslint.executeAutofix" },
+	{ "key": "ctrl+shift+t", "command": "-surround.with", "when": "editorHasSelection" },
+	{ "key": "alt+r alt+s", "command": "surround.with" },
+	{ "key": "ctrl+shift+c", "command": "-workbench.action.terminal.openNativeConsole", "when": "!terminalFocus" },
+	{ "key": "shift+alt+t", "command": "workbench.action.terminal.newInActiveWorkspace" },
+
+	{ "key": "shift+f12", "command": "-editor.action.goToReferences" },
+	{ "key": "shift+f12", "command": "-goToPreviousReference" },
+	{ "key": "shift+f12", "command": "workbench.action.navigateBack" },
+
+	{ "key": "ctrl+shift+d", "command": "editor.action.copyLinesDownAction", "when": "!isMac && editorTextFocus && !editorReadonly" },
+	{ "key": "cmd+shift+d", "command": "editor.action.copyLinesDownAction", "when": "isMac && editorTextFocus && !editorReadonly" },
+
+	{ "key": "ctrl+j", "command": "-workbench.action.togglePanel" },
+	{ "key": "ctrl+j", "command": "editor.action.joinLines", "when": "!isMac && editorTextFocus && !editorReadonly" },
+	{ "key": "cmd+j", "command": "-workbench.action.togglePanel" },
+	{ "key": "cmd+j", "command": "editor.action.joinLines", "when": "isMac && editorTextFocus && !editorReadonly" },
+
+	{ "key": "ctrl+; ctrl+h", "command": "runCommands", "when": "!isMac", "args": { "commands": ["workbench.action.closePanel", "workbench.action.closeSidebar", "workbench.action.closeAuxiliaryBar"] } },
+	{ "key": "cmd+; cmd+h", "command": "runCommands", "when": "isMac", "args": { "commands": ["workbench.action.closePanel", "workbench.action.closeSidebar", "workbench.action.closeAuxiliaryBar"] } },
+
+	{ "key": "ctrl+shift+up", "command": "editor.action.insertCursorAbove", "when": "!isMac && editorTextFocus" },
+	{ "key": "ctrl+shift+down", "command": "editor.action.insertCursorBelow", "when": "!isMac && editorTextFocus" },
+	{ "key": "cmd+shift+up", "command": "editor.action.insertCursorAbove", "when": "isMac && editorTextFocus" },
+	{ "key": "cmd+shift+down", "command": "editor.action.insertCursorBelow", "when": "isMac && editorTextFocus" },
+
+	{ "key": "ctrl+w", "command": "-workbench.action.terminal.killEditor" },
+
+	{ "key": "f6", "command": "workbench.action.debug.continue", "when": "debugState == 'stopped'" },
+
+	{ "key": "shift+enter", "command": "vscode-neovim.send", "args": "<S-CR>", "when": "editorTextFocus && neovim.init && neovim.mode == insert && !suggestWidgetVisible" },
+	{ "key": "ctrl+d", "command": "editor.action.addSelectionToNextFindMatch", "when": "!isMac && editorTextFocus && neovim.init && neovim.mode == visual" }
+]

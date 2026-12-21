@@ -1,0 +1,132 @@
+{
+	"workbench.colorTheme": "Dark+",
+	"workbench.iconTheme": "material-icon-theme",
+	"workbench.startupEditor": "none",
+	"workbench.editor.enablePreview": false,
+	"workbench.editor.enablePreviewFromQuickOpen": false,
+	"window.titleBarStyle": "custom",
+	"security.workspace.trust.untrustedFiles": "open",
+	"telemetry.telemetryLevel": "off",
+	"redhat.telemetry.enabled": false,
+	"chat.disableAIFeatures": true,
+	"extensions.ignoreRecommendations": false,
+	"editor.fontFamily": "'FiraCode Nerd Font Propo'",
+	"editor.fontLigatures": true,
+	"editor.fontSize": 14,
+	"editor.tabSize": 2,
+	"editor.detectIndentation": false,
+	"editor.cursorBlinking": "expand",
+	"editor.lineNumbers": "relative",
+	"editor.cursorSurroundingLines": 8,
+	"editor.snippetSuggestions": "top",
+	"editor.suggestSelection": "first",
+	"editor.maxTokenizationLineLength": 30000,
+	"editor.unicodeHighlight.nonBasicASCII": false,
+	"editor.formatOnSave": true,
+	"editor.codeActionsOnSave": {
+		"source.organizeImports": "explicit"
+	},
+	"terminal.integrated.fontFamily": "'FiraCode Nerd Font'",
+	"files.insertFinalNewline": true,
+	"files.trimFinalNewlines": true,
+	"files.trimTrailingWhitespace": true,
+	"files.exclude": {
+		"**/.classpath": true,
+		"**/.factorypath": true,
+		"**/.project": true,
+		"**/.settings": true,
+		"**/bin": true,
+		"**/obj": true
+	},
+	"explorer.confirmDelete": false,
+	"explorer.compactFolders": false,
+	"debug.inlineValues": "on",
+	"debug.toolBarLocation": "docked",
+	"debug.showInStatusBar": "always",
+	"js/ts.preferences.quoteStyle": "single",
+	"js/ts.preferences.useAliasesForRenames": false,
+	"js/ts.updateImportsOnFileMove.enabled": "always",
+	"js/ts.suggest.completeFunctionCalls": true,
+	"js/ts.inlayHints.parameterNames.enabled": "literals",
+	"js/ts.inlayHints.functionLikeReturnTypes.enabled": true,
+	"js/ts.referencesCodeLens.enabled": true,
+	"js/ts.implementationsCodeLens.enabled": true,
+	"prettier.jsxSingleQuote": true,
+	"prettier.printWidth": 170,
+	"prettier.singleQuote": true,
+	"prettier.useTabs": true,
+	"prettier.arrowParens": "always",
+	"prettier.bracketSameLine": true,
+	"prettier.trailingComma": "none",
+	"[typescript]": {
+		"editor.defaultFormatter": "esbenp.prettier-vscode"
+	},
+	"[typescriptreact]": {
+		"editor.defaultFormatter": "esbenp.prettier-vscode"
+	},
+	"[javascript]": {
+		"editor.defaultFormatter": "esbenp.prettier-vscode"
+	},
+	"[json]": {
+		"editor.defaultFormatter": "esbenp.prettier-vscode"
+	},
+	"[jsonc]": {
+		"editor.defaultFormatter": "esbenp.prettier-vscode"
+	},
+	"[html]": {
+		"editor.defaultFormatter": "esbenp.prettier-vscode"
+	},
+	"[css]": {
+		"editor.defaultFormatter": "esbenp.prettier-vscode"
+	},
+	"[xml]": {
+		"editor.defaultFormatter": "redhat.vscode-xml"
+	},
+	"emmet.includeLanguages": {
+		"vue-html": "html",
+		"javascript": "javascriptreact"
+	},
+	"emmet.showSuggestionsAsSnippets": true,
+	"auto-close-tag.SublimeText3Mode": true,
+	"color-highlight.markerType": "dot-before",
+	"color-highlight.matchWords": true,
+	"firefox.executable": "~/bin/firefox-developer/firefox",
+	"firefox.profileDir": "~/.mozilla/firefox/8wagv1bk.dev-edition-default",
+	"xml.server.binary.trustedHashes": [
+		"160c3a783fc8ba5cb4b00a98357069c0c8e34ce8816f4f966cee4c1515baa767"
+	],
+	"docker.extension.enableComposeLanguageServer": false,
+	"[dockercompose]": {
+		"editor.defaultFormatter": "ms-azuretools.vscode-docker"
+	},
+	"extensions.experimental.affinity": {
+		"asvetliakov.vscode-neovim": 1
+	},
+	"vscode-neovim.ctrlKeysForNormalMode": [
+		"d",
+		"e",
+		"i",
+		"k",
+		"l",
+		"n",
+		"o",
+		"r",
+		"t",
+		"u",
+		"/",
+		"backspace",
+		"delete"
+	],
+	"vscode-neovim.ctrlKeysForInsertMode": [
+		"b",
+		"i",
+		"k",
+		"l",
+		"n",
+		"o",
+		"r",
+		"t",
+		"u",
+		"w"
+	]
+}
