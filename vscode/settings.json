@@ -128,5 +128,6 @@
 		"t",
 		"u",
 		"w"
-	]
+	],
+	"vscode-neovim.neovimExecutablePaths.linux": "/home/sodre/.local/share/bob/nvim-bin/nvim"
 }
