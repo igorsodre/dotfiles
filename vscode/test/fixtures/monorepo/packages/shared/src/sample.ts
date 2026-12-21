@@ -20,3 +20,7 @@ export const multiply = (a: number, b: number): number => {
 	const product = a * b;
 	return product;
 };
+
+export const query = `
+	select ${1 + 1}
+`;

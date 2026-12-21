@@ -67,6 +67,9 @@ nvim_version="$({ "$NVIM_BIN" --version 2>/dev/null || true; } | sed -nE '1s/^NV
 pinned_version="$(tr -d '[:space:]' < "$REPO_DIR/nvim/.nvim-version")"
 [[ "$nvim_version" == "$pinned_version" ]] || echo "warn Neovim $nvim_version is not the pinned $pinned_version"
 "$NVIM_BIN" --headless "+Lazy! restore" +qa >"$WORK_DIR/lazy-restore.log" 2>&1 || { cat "$WORK_DIR/lazy-restore.log"; fail "Lazy restore (log printed above)"; }
+echo "Building the syntax parsers (without a network this can take about two minutes)"
+"$NVIM_BIN" --headless "+Lazy! build nvim-treesitter" +qa >"$WORK_DIR/parsers.log" 2>&1 || true
+if grep -q "not built" "$WORK_DIR/parsers.log"; then echo "warn the syntax parsers were not built, so some checks are skipped: $(grep -m1 "not built" "$WORK_DIR/parsers.log")"; fi
 startup_status=0
 startup_output="$("$NVIM_BIN" --headless +qa 2>&1)" || startup_status=$?
 if [[ -n "$startup_output" || "$startup_status" != 0 ]]; then fail "Neovim startup (exit $startup_status): $startup_output"; else echo "ok   Neovim starts without printing anything"; fi

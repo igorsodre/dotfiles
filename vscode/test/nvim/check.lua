@@ -270,7 +270,7 @@ textobjects.symbols = function()
     return {}
 end
 vim.api.nvim_win_set_cursor(0, { 5, 4 })
-vim.cmd("normal cifXX")
+pcall(vim.cmd, "normal cifXX")
 check("cif with no function cancels the change", not vim.api.nvim_buf_get_lines(scratch, 4, 5, false)[1]:find("XX", 1, true), vim.api.nvim_buf_get_lines(scratch, 4, 5, false)[1])
 vim.cmd("bwipeout!")
 
@@ -436,6 +436,8 @@ for _, case in ipairs({
     { "if reads JSX text with an apostrophe after case and before a tag", "typescriptreact", "Function", "function Card() {\n  BODY(<p>The use case's {on && (<b>d'</b>\n    , BODY)}</p>);\n}" },
     { "if ignores a Python dict on the header line", "python", "Function", "def f(opts={\n    'a': 1,\n}):\n    return opts" },
     { "if ignores a Lua table on the header line", "lua", "Function", "function m() return {\n    a = 1,\n} end" },
+    { "if reads a literal inside a literal that spans lines", "typescript", "Function", "function f() {\n  BODY(`${a}${b ? ` / ${c}` : ''} ${t('x', {\n    BODY\n  })}`);\n  BODY();\n}" },
+    { "if reads a division after a non-null value in a literal", "typescript", "Function", "function f() {\n  BODY(`translate(${w! / 2}px)`);\n  if (a) {\n    BODY();\n  } BODY\n}" },
     { "if ignores a Vim dictionary", "viml", "Function", "function! F()\n  let d = {\n    \\ 'a': 1,\n    \\ }\nendfunction" },
     { "if ignores a Ruby hash on the header line", "ruby", "Method", "def f(opts = {\n  a: 1,\n})\n  opts\nend" },
 }) do
@@ -590,6 +592,81 @@ package.loaded["nvim-treesitter"], package.loaded["nvim-treesitter.config"] = re
 vim.fn.delete(home, "rf")
 check("nvim-treesitter changes nothing at startup", treesitter.init == nil)
 
+local query = { "const q = sql`", "  select ${a}", "`;" }
+local nested = { "const c = `a ${x ? `in ${'}`'} ` : \"\"} b`;" }
+local parse_template = textobjects.parse_template
+scratch_buffer("typescriptreact", { "const a = `b`;" })
+local has_parser = parse_template(0, 0, 12) and #vim.api.nvim_get_runtime_file("parser/typescript.so", false) > 0
+vim.cmd("bwipeout!")
+if not has_parser then
+    print("skip backtick checks that need the TypeScript parsers")
+end
+for _, how in ipairs(has_parser and { " (parser)", " (no parser)" } or { " (no parser)" }) do
+    textobjects.parse_template = how == " (parser)" and parse_template or function()
+        return false
+    end
+    for _, case in ipairs({
+        { "yi` takes every line between the backticks", "typescript", query, { 2, 4 }, "yi`", "\n  select ${a}\n" },
+        { "va` takes the backticks too", "typescript", query, { 2, 4 }, "va`y", "`\n  select ${a}\n`" },
+        { "yi` takes the inner of two nested literals", "typescript", nested, { 1, 20 }, "yi`", "in ${'}`'} " },
+        { "yi` takes the outer of two nested literals", "typescript", nested, { 1, 11 }, "yi`", "a ${x ? `in ${'}`'} ` : \"\"} b" },
+        { "ya` on one line is Vim's own, with the space", "typescript", { "const a = `b c`;" }, { 1, 12 }, "ya`", " `b c`" },
+        { "yi` before a literal on the line finds it, as in Vim", "typescript", { "const a = `b c`;" }, { 1, 0 }, "yi`", "b c" },
+        { "yi` skips backticks in comments, strings and regexes", "typescript", { "// don't `x", "const r = /`/; const s = '`' + `a", "b`;" }, { 3, 0 }, "yi`", "a\nb" },
+        { "yi` works in a Go raw string", "go", { "var s = `a", "b`" }, { 2, 0 }, "yi`", "a\nb" },
+        { "yi` works after a Go raw string that ends in a backslash", "go", { "var s = f(`\\`)", "var q = g(`a", "b`)" }, { 3, 0 }, "yi`", "a\nb" },
+        { "yi` skips a backtick after a slash in a regex class", "typescript", { "const r = /[^/`]/;", "const t = `a", "b`;" }, { 3, 0 }, "yi`", "a\nb" },
+        { "yi` skips a backtick in a regex after =>", "typescript", { "const s = (x) => /`/.test(x);", "const t = `a", "b`;" }, { 3, 0 }, "yi`", "a\nb" },
+        { "yi` works in Markdown on one line", "markdown", { "use `foo bar` here" }, { 1, 7 }, "yi`", "foo bar" },
+    }) do
+        scratch_buffer(case[2], case[3])
+        vim.api.nvim_win_set_cursor(0, case[4])
+        vim.fn.setreg('"', "")
+        vim.api.nvim_feedkeys(case[5], "tx", false)
+        check(case[1] .. how, vim.fn.getreg('"') == case[6], vim.inspect(vim.fn.getreg('"')))
+        vim.cmd("bwipeout!")
+    end
+end
+textobjects.parse_template = parse_template
+for _, case in ipairs(has_parser and {
+    { "yi` after a lone backtick in JSX text", { "const a = <p>Press ` to open</p>;", "const b = `x", "y`;" }, "x\ny" },
+    { "yi` after a URL in JSX text", { "const a = <p>http://a.b {`c", "d`}</p>;", "e`;" }, "c\nd" },
+} or {}) do
+    scratch_buffer("typescriptreact", case[2])
+    vim.api.nvim_win_set_cursor(0, { 2, case[1]:find("URL") and 0 or 11 })
+    vim.api.nvim_feedkeys("yi`", "tx", false)
+    check(case[1], vim.fn.getreg('"') == case[3], vim.inspect(vim.fn.getreg('"')))
+    vim.cmd("bwipeout!")
+end
+local shared = "const c = `foo ${x ? `bar` : ``} z`;"
+for _, case in ipairs({ { "ci`X", shared, "const c = `foo ${x ? `bar` : `X`} z`;", 30 }, { "di`", shared, shared, 30 } }) do
+    scratch_buffer("typescript", { case[2] })
+    vim.api.nvim_win_set_cursor(0, { 1, case[4] })
+    vim.api.nvim_feedkeys(case[1] .. "\27", "tx", false)
+    check(case[1] .. " on an empty literal next to others", vim.api.nvim_get_current_line() == case[3], vim.api.nvim_get_current_line())
+    vim.cmd("bwipeout!")
+end
+for _, case in ipairs({
+    { "over lines", { "const a = sql`", "  one", "`;", "const keep = 1;", "const b = sql`", "  two", "`;" }, { 2, 3 }, { 4, 3 }, "const a = sql``;|const keep = 1;|const b = sql``;" },
+    { "on one line", { "const a = `one`; f(`a`, `b`, `ccc`);" }, { 1, 20 }, { 1, 28 }, "const a = `one`; f(``, `b`, ``);" },
+}) do
+    scratch_buffer("typescript", case[2])
+    vim.api.nvim_win_set_cursor(0, case[3])
+    vim.api.nvim_feedkeys("di`", "tx", false)
+    vim.api.nvim_win_set_cursor(0, case[4])
+    vim.api.nvim_feedkeys(".", "tx", false)
+    local repeated = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "|")
+    check(". repeats di` at the cursor, " .. case[1], repeated == case[5], repeated)
+    vim.cmd("bwipeout!")
+end
+for _, case in ipairs({ { "ci`X", "const e = ``;", "const e = `X`;" }, { "di`", "no ticks here", "no ticks here" } }) do
+    scratch_buffer("typescript", { case[2] })
+    vim.api.nvim_win_set_cursor(0, { 1, 11 })
+    vim.api.nvim_feedkeys(case[1] .. "\27", "tx", false)
+    check(case[1] .. " on " .. case[2], vim.api.nvim_get_current_line() == case[3], vim.api.nvim_get_current_line())
+    vim.cmd("bwipeout!")
+end
+
 local jumps = scratch_buffer("typescript", {
     "class A {", "  run() {}", "  é = 1; go = () => {};", "}",
     "const n = 1;", "const f = () => {", "  xs.map((x) => x);", "};",
@@ -679,11 +756,9 @@ textobjects.symbols = function()
 end
 vim.api.nvim_buf_set_lines(typescript, 0, -1, false, { "function f()", "    return 1;", "" })
 vim.api.nvim_win_set_cursor(0, { 2, 4 })
-vim.cmd("messages clear")
-vim.cmd("normal dif")
+local _, no_body_message = pcall(vim.cmd, "normal dif")
 local no_body_line = vim.api.nvim_buf_get_lines(typescript, 1, 2, false)[1]
-local no_body_message = vim.api.nvim_exec2("messages", { output = true }).output
-check("dif on a function with no { } body cancels and says why", no_body_line == "    return 1;" and no_body_message:find("The function around the cursor has no multi-line { } body", 1, true) ~= nil, no_body_line .. " / " .. no_body_message)
+check("dif on a function with no { } body cancels and says why", no_body_line == "    return 1;" and tostring(no_body_message):find("The function around the cursor has no multi-line { } body", 1, true) ~= nil, no_body_line .. " / " .. tostring(no_body_message))
 vim.cmd("bwipeout!")
 vim.cmd.buffer(bufnr)
 
@@ -694,6 +769,48 @@ vim.api.nvim_win_set_cursor(0, { 15, 2 })
 vim.cmd("normal daf")
 local remaining = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
 check("daf deletes the whole function", not remaining:find("export function add", 1, true) and remaining:find("multiply", 1, true) ~= nil)
+
+-- Runs typed keys in a second Neovim: keys fed inside this one hide an operator that is still waiting.
+local function type_keys(lines, cursor, keys, moves)
+    local channel = vim.fn.jobstart({ vim.v.progpath, "--clean", "--embed", "--headless", "-n" }, { rpc = true })
+    local function request(...)
+        return vim.rpcrequest(channel, ...)
+    end
+    request("nvim_exec_lua", [[
+        package.path = ... .. "/lua/?.lua;" .. package.path
+        vim.cmd("noautocmd setlocal filetype=typescript")
+        local textobjects = require("sodre.textobjects")
+        textobjects.setup()
+        textobjects.symbols = function() return {} end
+    ]], { vim.fn.stdpath("config") })
+    request("nvim_buf_set_lines", 0, 0, -1, false, lines)
+    request("nvim_win_set_cursor", 0, cursor)
+    for index, typed in ipairs(keys) do
+        if moves and moves[index] then
+            request("nvim_win_set_cursor", 0, moves[index])
+        end
+        request("nvim_input", typed)
+        vim.wait(100)
+    end
+    local mode = request("nvim_get_mode").mode
+    local result = table.concat(request("nvim_buf_get_lines", 0, 0, -1, false), "|")
+    local messages = request("nvim_exec2", "messages", { output = true }).output
+    vim.fn.jobstop(channel)
+    return mode .. " " .. result, messages
+end
+local empties = { "f(`q`, ``, ``);", "const b = 1;", "const c = `d`;" }
+local unchanged = "n " .. table.concat(empties, "|")
+for _, case in ipairs({
+    { "daf with no function", { "daf", "j" }, unchanged, "No function around the cursor" },
+    { "dif with no function", { "dif", "j" }, unchanged, "No function body around the cursor" },
+    { "di` on an empty literal", { "di`", "j" }, unchanged, "Nothing between the backticks" },
+    { "yi` on an empty literal", { "yi`", "j" }, unchanged, "Nothing between the backticks" },
+    { ". of ci` with no literal", { "ci`dd<Esc>", "." }, "n f(`q`, `dd`, ``);|const b = 1;|const c = `d`;", "No backticks around the cursor", { [2] = { 2, 2 } } },
+    { ". of ci` before a literal on the line", { "ci`dd<Esc>", "." }, "n f(`q`, `dd`, ``);|const b = 1;|const c = `dd`;", "", { [2] = { 3, 0 } } },
+}) do
+    local result, messages = type_keys(empties, { 1, 8 }, case[2], case[5])
+    check(case[1] .. " leaves no operator waiting (typed keys)", result == case[3] and messages:find(case[4], 1, true) ~= nil, result .. " / " .. messages)
+end
 
 if #failures > 0 then
     print(#failures .. " check(s) failed")

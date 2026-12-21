@@ -182,10 +182,16 @@ VS Code runs a real Neovim with the config in `../nvim`. The same config runs in
   expression (also `async`, and also when wrapped in a call such as `memo(...)` or
   `useCallback(...)`); a `=>` in its type does not count. With no match, the operator is cancelled
   and a message says why, including an LSP timeout or error. Known limit: `if` can select too few
-  lines when JSX text has an apostrophe right after an opening tag, or when a template literal that
-  spans lines has another one inside it. In C#, a `=>` method that returns a multi-line `{ }`
-  initializer selects the initializer. A lone `}` inside a multi-line string of C#, C++, Java or
-  Rust also ends the body too early.
+  lines when JSX text has an apostrophe right after an opening tag. In C#, a `=>` method that
+  returns a multi-line `{ }` initializer selects the initializer. A lone `}` inside a multi-line
+  string of C#, C++, Java or Rust also ends the body too early.
+- **Backticks**: ``vi` ``, ``va` ``, ``di` ``, ``ci` `` and so on also work on template literals
+  that span lines or have another literal inside `${ }`, in JavaScript, TypeScript and Go.
+  JavaScript and TypeScript use the syntax parsers that `install.sh` builds; without them, and in
+  Go, a simpler scan of the file finds the literals. Elsewhere they are Vim's own and work within
+  one line. On a keyboard where the backtick is a dead key, such as ABNT2, press the backtick and
+  then Space. Pressing the backtick twice can leave Vim waiting for a mark name. After a one-line
+  ``di` ``, `.` does not reach a literal that spans lines.
 - **Previous and next function**: Ctrl+1 and Ctrl+2 (Cmd+1 and Cmd+2 on the Mac), in normal, visual
   and insert mode. They work in the same languages as `vaf`. They stop at functions, methods,
   getters, and constants or properties that hold a function, also inside a call such as `memo(...)`

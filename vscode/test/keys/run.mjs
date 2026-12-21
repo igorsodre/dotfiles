@@ -108,6 +108,13 @@ async function press(cdp, spec) {
 	await sleep(250);
 }
 
+// Dead-key input reaches the editor as a composition.
+async function typeDeadKey(cdp, char) {
+	await cdp.send('Input.imeSetComposition', { text: char, selectionStart: 1, selectionEnd: 1 });
+	await cdp.send('Input.insertText', { text: char });
+	await sleep(250);
+}
+
 async function typeText(cdp, text) {
 	for (const char of text) await press(cdp, char);
 }
@@ -182,6 +189,29 @@ async function runChecks(cdp) {
 	await typeText(cdp, 'x');
 	state = await waitState((current) => current.sampleLines && current.sampleLines[totalLine].includes('consttotal'), 5000);
 	record('Caps Lock remapped to Escape by the OS leaves insert mode', Boolean(state), readState().sampleLines[totalLine]);
+
+	const templateLine = sample.findIndex((line) => line.includes('const message'));
+	for (const operator of ['di', 'vi']) {
+		await helper('resetSample', { line: templateLine, character: sample[templateLine].indexOf('prefix') });
+		await typeText(cdp, operator);
+		await typeDeadKey(cdp, '`');
+		if (operator === 'vi') await typeText(cdp, 'd');
+		state = await waitState((current) => current.sampleLines && current.sampleLines[templateLine].endsWith('= ``;'));
+		record(`${operator}\` works when the backtick is a dead key (composition emulated)`, Boolean(state), readState().sampleLines[templateLine]);
+	}
+
+	const addLine = sample.findIndex((line) => line.includes('function add'));
+	await helper('resetSample', { line: addLine - 1 });
+	await typeText(cdp, 'dafjx');
+	state = await waitState((current) => current.sampleLines && current.sampleLines[addLine].startsWith('xport function add'));
+	record('daf outside a function deletes nothing and leaves no operator waiting', Boolean(state), readState().sampleLines.slice(addLine - 1, addLine + 1));
+
+	const queryLine = sample.findIndex((line) => line.includes('const query'));
+	await helper('resetSample', { line: queryLine + 1, character: 1 });
+	await typeText(cdp, 'di');
+	await typeDeadKey(cdp, '`');
+	state = await waitState((current) => current.sampleLines && current.sampleLines[queryLine].endsWith('query = ``;'));
+	record('di` with a dead key empties a literal that spans lines (composition emulated)', Boolean(state), readState().sampleLines.slice(queryLine));
 
 	const lineOf = (text) => sample.findIndex((line) => line.includes(text));
 	const functionLines = ['constructor(', 'greet(', 'function add', 'const multiply'].map(lineOf);

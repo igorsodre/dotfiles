@@ -13,6 +13,7 @@ local BRACELESS = {
     python = true, lua = true, ruby = true, vim = true, viml = true,
     py = true, pyi = true, rb = true, vimrc = true, ideavimrc = true, gvim = true, ideavim = true, exrc = true,
 }
+local TEMPLATES = vim.tbl_extend("error", { go = true }, JS_TS)
 local RUST = { rust = true, rs = true }
 local QUOTE_KEYWORDS = { case = true, ["return"] = true, ["else"] = true, typeof = true, ["in"] = true }
 local CONTRACTIONS = { s = true, re = true, ll = true, ve = true, d = true }
@@ -153,7 +154,7 @@ local function opens_string(text, col, is_rust, is_js)
         return text:match("^'\\.[^']*'", col) ~= nil or text:match("^'[^'\128-\191][\128-\191]*'", col) ~= nil
     end
     if char == "'" then
-        local before = text:sub(1, col - 1)
+        local before = text:sub(math.max(1, col - 200), col - 1)
         local word = before:match("[%w_\128-\255]+$")
         local prefixes = word and (is_keyword_string(text, col, word) or (not is_js and CHAR_PREFIXES[word]))
         local after_tag = before:match("</[%w_.:$-]*>$") or before:match("/>$")
@@ -165,13 +166,25 @@ local function opens_string(text, col, is_rust, is_js)
     return text:find(char, col + 1, true) ~= nil
 end
 
+-- A minified file has very long lines, so only the text just before the position is searched.
+local function follows_non_null(text, col)
+    return text:sub(math.max(1, col - 20), col - 1):match("[%w_$%)%]]!%s*$") ~= nil
+end
+
+local function starts_regex(text, col)
+    local before = text:sub(math.max(1, col - 20), col - 1)
+    return before:match("=>%s*$") ~= nil or before:match("%f[%w_$]return%s*$") ~= nil
+end
+
 -- The code characters of the symbol's lines, without strings, comments and regex literals.
 -- Each entry is { char, line, col } with a 0-based line and a 1-based column.
+-- The second result lists the template literals: { first line, first column, last line, last column } of the backticks.
 local function code_chars(bufnr, symbol, last_line)
     local lines = vim.api.nvim_buf_get_lines(bufnr, symbol.start, last_line + 1, false)
     local chars = {}
     local quote, block_comment, regex = nil, false, false
     local previous = ""
+    local templates, opened, holes = {}, {}, {}
     local is_rust, is_js = is_language(bufnr, RUST), is_language(bufnr, JS_TS)
     for index, text in ipairs(lines) do
         local line = symbol.start + index - 1
@@ -189,15 +202,27 @@ local function code_chars(bufnr, symbol, last_line)
                     col = col + 1
                 end
             elseif quote then
-                if char == "\\" then
+                -- A Go raw string has no escapes.
+                if char == "\\" and (quote ~= "`" or is_js) then
                     col = col + 1
                 elseif char == quote then
                     quote = nil
+                    if char == "`" then
+                        local start = table.remove(opened)
+                        table.insert(templates, { start[1], start[2], line, col })
+                        previous = char
+                    end
+                elseif quote == "`" and is_js and char == "$" and next == "{" then
+                    table.insert(holes, 0)
+                    quote, previous = nil, "{"
+                    col = col + 1
                 end
             elseif regex then
                 if char == "\\" then
                     col = col + 1
-                elseif char == "/" then
+                elseif char == "[" or char == "]" then
+                    regex = char == "[" and "class" or true
+                elseif char == "/" and regex ~= "class" then
                     regex = false
                 end
             elseif char == "/" and next == "/" then
@@ -207,8 +232,19 @@ local function code_chars(bufnr, symbol, last_line)
                 col = col + 1
             elseif char == '"' or char == "'" or char == "`" then
                 quote = opens_string(text, col, is_rust, is_js) and char or nil
-            elseif char == "/" and next ~= ">" and (previous == "" or previous:match(REGEX_ALLOWED_AFTER)) then
+                if quote == "`" then
+                    table.insert(opened, { line, col })
+                end
+            elseif char == "/" and next ~= ">" and (previous == "" or (previous:match(REGEX_ALLOWED_AFTER) and not follows_non_null(text, col)) or starts_regex(text, col)) then
                 regex = true
+            elseif #holes > 0 then
+                if char == "}" and holes[#holes] == 0 then
+                    table.remove(holes)
+                    quote = "`"
+                elseif char == "{" or char == "}" then
+                    holes[#holes] = holes[#holes] + (char == "{" and 1 or -1)
+                end
+                previous = char:match("%s") and previous or char
             elseif not char:match("%s") then
                 table.insert(chars, { char, line, col })
                 previous = char
@@ -220,7 +256,7 @@ local function code_chars(bufnr, symbol, last_line)
         end
         regex = false
     end
-    return chars
+    return chars, templates
 end
 
 -- The index of the "=" that starts a declaration's value, skipping "=>", "==", "<=", ">=" and "!=".
@@ -585,8 +621,16 @@ local function select_lines(first, last)
     vim.api.nvim_win_set_cursor(0, { last + 1, 0 })
 end
 
+local function report_nothing_found(message)
+    if vim.fn.mode(true):match("^no") then
+        -- An error message cancels the operator, and with "." also the text that a change would insert.
+        vim.api.nvim_echo({ { message } }, true, { err = true })
+    else
+        vim.notify(message, vim.log.levels.INFO)
+    end
+end
+
 function M.select(target, inner)
-    local operator_pending = vim.fn.mode(true):match("^no") ~= nil
     local bufnr = vim.api.nvim_get_current_buf()
     local line = vim.api.nvim_win_get_cursor(0)[1] - 1
     local symbols, reason = M.symbols(bufnr)
@@ -598,12 +642,8 @@ function M.select(target, inner)
         select_lines(first, last)
         return
     end
-    if operator_pending then
-        -- An <Esc> fed with "x" from inside the mapping is what cancels the pending operator.
-        vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("<Esc>", true, false, true), "nx", false)
-    end
     local what = inner and (target .. " body") or target
-    vim.notify(no_body or ("No " .. what .. " around the cursor" .. (reason and (": " .. reason) or "")), vim.log.levels.INFO)
+    report_nothing_found(no_body or ("No " .. what .. " around the cursor" .. (reason and (": " .. reason) or "")))
 end
 
 -- TypeScript lists callbacks as 'it("adds") callback', 'items.map() callback' or, for it.each(...)(...), '<function>'.
@@ -751,7 +791,117 @@ function M.jump(direction)
     vim.api.nvim_win_set_cursor(0, { symbol.name_line + 1, byte_col(text, symbol.name_col) })
 end
 
+local TEMPLATE_NODES = { template_string = true, template_literal_type = true }
+
+-- Returns whether a parser answered, and the innermost template literal around the position.
+function M.parse_template(bufnr, line, col)
+    local language = is_language(bufnr, { typescript = true, ts = true, mts = true, cts = true }) and "typescript"
+        or is_language(bufnr, { typescriptreact = true, tsx = true }) and "tsx"
+        or "javascript"
+    local loaded, parser = pcall(vim.treesitter.get_parser, bufnr, language, { error = false })
+    if not is_language(bufnr, JS_TS) or not loaded or not parser then
+        return false
+    end
+    local node = parser:parse()[1]:root():descendant_for_range(line, col - 1, line, col)
+    while node and not TEMPLATE_NODES[node:type()] do
+        node = node:parent()
+    end
+    if not node then
+        return true
+    end
+    local first_line, first_col, last_line, last_col = node:range()
+    return true, { first_line, first_col + 1, last_line, last_col }
+end
+
+-- Returns the innermost template literal around a 0-based line and 1-based column, counting its backticks.
+function M.find_template(bufnr, line, col)
+    local parsed, found = M.parse_template(bufnr, line, col)
+    if parsed then
+        return found
+    end
+    local _, templates = code_chars(bufnr, { start = 0, finish = math.huge }, vim.api.nvim_buf_line_count(bufnr))
+    -- An inner literal ends before the one around it, so the first match is the innermost.
+    for _, template in ipairs(templates) do
+        local after_start = line > template[1] or (line == template[1] and col >= template[2])
+        local before_end = line < template[3] or (line == template[3] and col <= template[4])
+        if after_start and before_end then
+            return template
+        end
+    end
+    return nil
+end
+
+local function template_at_cursor()
+    local cursor = vim.api.nvim_win_get_cursor(0)
+    return M.find_template(vim.api.nvim_get_current_buf(), cursor[1] - 1, cursor[2] + 1)
+end
+
+-- Vim's own text object also takes the next literal on the line.
+local function next_template_on_line()
+    local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+    local text = vim.api.nvim_get_current_line()
+    local tick = text:find("`", col + 1, true)
+    while tick do
+        local template = M.find_template(vim.api.nvim_get_current_buf(), row - 1, tick)
+        if template then
+            return template
+        end
+        tick = text:find("`", tick + 1, true)
+    end
+    return nil
+end
+
+local function is_empty(template)
+    return template[1] == template[3] and template[2] + 1 == template[4]
+end
+
+-- "." runs this again, so it must look for the literal itself.
+function M.select_template(inner)
+    local operator = vim.fn.mode(true):match("^no") and vim.v.operator
+    local template = template_at_cursor() or next_template_on_line()
+    if template and inner and is_empty(template) and operator == "c" then
+        -- An operator needs text to work on, so "c" gets a space to replace.
+        vim.api.nvim_buf_set_text(0, template[3], template[4] - 1, template[3], template[4] - 1, { " " })
+        template[4] = template[4] + 1
+    elseif not template or (inner and is_empty(template)) then
+        report_nothing_found(template and "Nothing between the backticks" or "No backticks around the cursor")
+        return
+    end
+    local first_line, first_col, last_line, last_col = unpack(template)
+    if inner then
+        first_col = first_col + 1
+        last_col = last_col - 1
+        if last_col == 0 then
+            last_line = last_line - 1
+            last_col = #vim.api.nvim_buf_get_lines(0, last_line, last_line + 1, false)[1] + 1
+        end
+    end
+    if vim.fn.mode():match("^[vV\22]") then
+        vim.cmd("normal! \27")
+    end
+    -- Only visual mode lets the cursor stand on a line break.
+    vim.cmd("normal! v")
+    vim.api.nvim_win_set_cursor(0, { first_line + 1, first_col - 1 })
+    vim.cmd("normal! o")
+    vim.api.nvim_win_set_cursor(0, { last_line + 1, last_col - 1 })
+end
+
+-- Returns the keys to run: Vim's own text object, unless the literal spans lines or shares its line with other backticks.
+function M.template_keys(keys)
+    local _, on_line = vim.api.nvim_get_current_line():gsub("`", "")
+    local template = is_language(vim.api.nvim_get_current_buf(), TEMPLATES) and template_at_cursor()
+    if not template or (template[1] == template[3] and on_line == 2) then
+        return keys
+    end
+    return ("<Cmd>lua require('sodre.textobjects').select_template(%s)<CR>"):format(keys == "i`")
+end
+
 function M.setup()
+    for _, lhs in ipairs({ "i`", "a`" }) do
+        vim.keymap.set({ "x", "o" }, lhs, function()
+            return M.template_keys(lhs)
+        end, { expr = true, desc = "Select " .. (lhs == "i`" and "inside" or "around") .. " backticks" })
+    end
     local objects = {
         af = { "function", false },
         ["if"] = { "function", true },
