@@ -42,6 +42,8 @@ FAKE
 for fake in sudo bob pacman brew; do
 	printf '#!/bin/sh\n[ "$1" = --version ] || echo "%s $*" >> "$HOME/root-calls.log"\n' "$fake" > "$FAKE_HOME/bin/$fake"
 done
+# The first pass runs with the real tools, so downloads are refused and logged instead.
+printf '#!/bin/sh\necho "curl $*" >> "$HOME/first-pass-curl.log"\nexit 22\n' > "$FAKE_HOME/bin/curl"
 mkdir -p "$FAKE_HOME/root-bin"
 printf '#!/bin/sh\necho 0\n' > "$FAKE_HOME/root-bin/id"
 chmod +x "$FAKE_HOME"/bin/* "$FAKE_HOME/root-bin/id"
@@ -187,7 +189,7 @@ FONTS="$FAKE_HOME/.local/share/fonts/FiraCodeNerdFont"
 PINNED_NVIM="$(tr -d '[:space:]' < "$REPO_DIR/nvim/.nvim-version")"
 
 run_distro ubuntu ubuntu debian fdfind=fd-find
-expect_packages "Ubuntu (apt)" "apt-get install -y" "build-essential git nodejs npm ripgrep chromium-browser"
+expect_packages "Ubuntu (apt)" "apt-get install -y --no-remove" "build-essential git nodejs npm ripgrep chromium-browser"
 check "Ubuntu runs apt-get update first" 'called "^sudo apt-get update$"'
 check "Ubuntu links fd to fdfind in ~/.local/bin" '[[ "$(readlink "$LOCAL_TOOLS/fd")" == "$FAKE_HOME/fakes-ubuntu/fdfind" ]]'
 check "Ubuntu asks GitHub for tree-sitter and bob" 'called "curl .*$TS_URL" && called "curl .*$BOB_URL"'
@@ -198,13 +200,13 @@ check "Ubuntu hints never mention pacman" '! said pacman'
 rm -rf "$FONTS"
 run_distro debian debian "" "tree-sitter=tree-sitter 0.22.6" "fc-list=FiraCode Nerd Font Propo,FiraCode Nerd Font Propo Light
 FiraCode Nerd Font"
-expect_packages "Debian (apt)" "apt-get install -y" "build-essential fd-find git nodejs npm ripgrep chromium"
+expect_packages "Debian (apt)" "apt-get install -y --no-remove" "build-essential fd-find git nodejs npm ripgrep chromium"
 check "an installed Nerd Font is left alone" '[[ ! -e "$FONTS" ]] && said "ok: FiraCode Nerd Font"'
 check "Debian reports tree-sitter 0.22.6 as too old" 'said "tree-sitter 0.22.6 is older than 0.26.1"'
 check "Debian asks GitHub for tree-sitter when the installed one is old" 'called "curl .*$TS_URL"'
 
 run_distro mint linuxmint "ubuntu debian"
-expect_packages "Linux Mint (apt)" "apt-get install -y" "build-essential fd-find git nodejs npm ripgrep chromium"
+expect_packages "Linux Mint (apt)" "apt-get install -y --no-remove" "build-essential fd-find git nodejs npm ripgrep chromium"
 
 run_distro fedora fedora ""
 expect_packages "Fedora (dnf)" "dnf install -y" "fd-find gcc git nodejs npm ripgrep tree-sitter-cli chromium"
@@ -287,6 +289,6 @@ rm -rf "$FAKE_HOME/.local/share/bob"
 rm -rf "$LOCAL_TOOLS"
 hints="$(run_install PATH="$FAKE_HOME/fakes-ubuntu:$SYS_BIN" OS_RELEASE_FILE="$FAKE_HOME/os-release-ubuntu" \
 	bash "$VSCODE_DIR/install.sh" --skip-extensions --no-install 2>&1)"
-check "--no-install on Ubuntu prints apt hints and calls nothing" 'grep -q "sudo apt-get install -y ripgrep" <<<"$hints" && [[ ! -s "$FAKE_HOME/root-calls.log" ]]'
+check "--no-install on Ubuntu prints apt hints and calls nothing" 'grep -q "sudo apt-get install -y --no-remove ripgrep" <<<"$hints" && [[ ! -s "$FAKE_HOME/root-calls.log" ]]'
 
 exit $failed

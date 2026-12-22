@@ -9,6 +9,10 @@ step_vm_share() {
 	[[ -n "$vm" ]] || { warn "usage: ./setup.sh vm-share <vm name>  (names: virsh -c $LIBVIRT_URI list --all)"; return 1; }
 	has virsh && has virt-xml || { warn "virsh and virt-xml are missing (run the packages step)"; return 1; }
 	has xmllint || { warn "xmllint is missing (libxml2-utils on Debian and Ubuntu, libxml2-tools on openSUSE)"; return 1; }
+	if ! virsh -c "$LIBVIRT_URI" uri >/dev/null; then
+		warn "cannot connect to $LIBVIRT_URI (after the services step, log out and back in for the libvirt group)"
+		return 1
+	fi
 	virsh -c "$LIBVIRT_URI" dominfo "$vm" >/dev/null || { warn "no VM named $vm"; return 1; }
 	run mkdir -p "$SHARE_DIR"
 	local xml

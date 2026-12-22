@@ -1,7 +1,7 @@
 # Shared by setup.sh and vscode/install.sh. Needs OS (linux or darwin).
 
 NERD_FONTS_VERSION=v3.5.1
-# sha256 of each archive in the Nerd Fonts v3.5.1 release, from the GitHub release assets.
+# sha256 of each archive in this Nerd Fonts release, from the GitHub release assets.
 nerd_font_sha256() {
 	case "$1" in
 		FiraCode) echo 68e3bd6164864b8b514605bc34e3a87ac401c8c48682fcce6478c70263340207 ;;
@@ -20,7 +20,13 @@ nerd_font_dir() {
 }
 
 sha256_of() {
-	if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d ' ' -f 1
+	elif command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$1" | cut -d ' ' -f 1
+	else
+		python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"
+	fi
 }
 
 # install_nerd_font <FiraCode|JetBrainsMono|Hack>: downloads the release archive, checks it, and unpacks the .ttf files.
@@ -28,7 +34,8 @@ install_nerd_font() {
 	local name="$1" sha dir tmp
 	sha="$(nerd_font_sha256 "$name")" || { echo "unknown Nerd Font: $name" >&2; return 1; }
 	dir="$(nerd_font_dir "$name")"
-	tmp="$(mktemp -d)" || return 1
+	# setup.sh (RUN_DIR) and vscode/install.sh (TMP_DIR) remove these folders on exit, also after Ctrl-C.
+	tmp="$(mktemp -d "${RUN_DIR:-${TMP_DIR:-${TMPDIR:-/tmp}}}/nerd-font.XXXXXX")" || return 1
 	if ! curl -fsSL --retry 3 -o "$tmp/font.tar.xz" "https://github.com/ryanoasis/nerd-fonts/releases/download/$NERD_FONTS_VERSION/$name.tar.xz"; then
 		echo "could not download the $name Nerd Font" >&2
 		rm -rf "$tmp"

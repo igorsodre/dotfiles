@@ -29,16 +29,12 @@ case "$(uname -s)" in
 	*) echo "Unsupported OS: $(uname -s)" >&2; exit 1 ;;
 esac
 FONT_FAMILIES=("FiraCode Nerd Font Propo" "FiraCode Nerd Font")
-if [[ "$OS" == darwin ]]; then
-	FONT_DIR="$HOME/Library/Fonts"
-else
-	FONT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/FiraCodeNerdFont"
-fi
 NVIM_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/nvim"
 NVIM_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/nvim"
 source "$VSCODE_DIR/bob-dir.sh"
 source "$REPO_DIR/setup/lib/os.sh"
 source "$REPO_DIR/setup/lib/fonts.sh"
+FONT_DIR="$(nerd_font_dir FiraCode)"
 BOB_DIR="$(bob_dir)"
 BOB_NVIM="$BOB_DIR/nvim-bin/nvim"
 PINNED_NVIM="$(tr -d '[:space:]' < "$NVIM_REPO_DIR/.nvim-version")"
@@ -172,7 +168,7 @@ install_font() {
 	elif [[ "$INSTALL_PACKAGES" == 1 ]] && install_nerd_font FiraCode; then
 		info "installed FiraCode Nerd Font $NERD_FONTS_VERSION in $FONT_DIR. Restart VS Code to use it."
 	else
-		problem "FiraCode Nerd Font, which settings.json uses, is missing. Run ../setup.sh --only packages (Linux) or --only brewfile (macOS), or install it from https://github.com/ryanoasis/nerd-fonts/releases"
+		problem "FiraCode Nerd Font, which settings.json uses, is missing. Run $REPO_DIR/setup.sh --only packages (Linux; over SSH, put FORCE_DESKTOP=1 before it) or --only brewfile (macOS), or install it from https://github.com/ryanoasis/nerd-fonts/releases"
 	fi
 }
 
@@ -255,7 +251,7 @@ bob_neovim_runs_here() {
 install_command() {
 	case "$1" in
 		pacman) echo "$SUDO pacman -S --needed" ;;
-		apt) echo "$SUDO apt-get install -y" ;;
+		apt) echo "$SUDO apt-get install -y --no-remove" ;;
 		dnf) echo "$SUDO dnf install -y" ;;
 		zypper) echo "$SUDO zypper --non-interactive install" ;;
 		apk) echo "$SUDO apk add" ;;
@@ -274,6 +270,7 @@ REQUIRED_TOOLS=(
 	"npm|Mason, to install the TypeScript, ESLint and JSON language servers|npm|npm|npm|npm-default|npm|node"
 	"curl|Mason and bob, to download tools|curl|curl|curl|curl|curl|curl"
 	"unzip|Mason, to unpack some language servers|unzip|unzip|unzip|unzip|unzip|unzip"
+	"xz|unpacking the FiraCode Nerd Font|xz|xz-utils|xz|xz|xz|xz"
 	"fd|file search in terminal Neovim|fd|fd-find|fd-find|fd|fd|fd"
 	"rg|text search in terminal Neovim and Todo Tree in VS Code|ripgrep|ripgrep|ripgrep|ripgrep|ripgrep|ripgrep"
 	"tree-sitter|the treesitter parsers in terminal Neovim|tree-sitter-cli|-|tree-sitter-cli|tree-sitter|tree-sitter-cli|tree-sitter-cli"
@@ -378,16 +375,6 @@ download_blocker() {
 
 bob_glibc() {
 	if [[ "$(machine_arch)" == arm64 ]]; then echo "$BOB_GLIBC_ARM64"; else echo "$BOB_GLIBC_X64"; fi
-}
-
-sha256_of() {
-	if command -v sha256sum >/dev/null 2>&1; then
-		sha256sum "$1" | cut -d ' ' -f 1
-	elif command -v shasum >/dev/null 2>&1; then
-		shasum -a 256 "$1" | cut -d ' ' -f 1
-	else
-		python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"
-	fi
 }
 
 # install_release <name> <glibc version> <url> <sha256> <path in the zip, or "-" for a gzipped binary>
@@ -637,6 +624,8 @@ check_tools() {
 	for line in "${REQUIRED_TOOLS[@]}"; do
 		IFS='|' read -r name purpose _ <<<"$line"
 		[[ "$name" == bob ]] && ! bob_neovim_runs_here && continue
+		# macOS tar unpacks .tar.xz itself.
+		[[ "$name" == xz && "$OS" == darwin ]] && continue
 		if has_tool "$name" "$(package_for "$line" brew)"; then
 			info "ok: $name"
 		elif [[ "$name" == tree-sitter ]] && version="$(tree_sitter_version)" && [[ -n "$version" ]]; then

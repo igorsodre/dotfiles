@@ -147,7 +147,7 @@ system_description() {
 	fi
 }
 
-# put_file <path> [mode]: writes stdin to path when the content differs. put_root_file does the same as root.
+# put_file <path> [mode]: writes stdin to path when the content differs, after backing up the old file.
 put_file() {
 	local target="$1" mode="${2:-644}" staged="$RUN_DIR/staged.$$"
 	cat > "$staged"
@@ -157,6 +157,7 @@ put_file() {
 	run install -m "$mode" "$staged" "$target"
 }
 
+# put_root_file <path> [mode]: the same as root, without the backup.
 put_root_file() {
 	local target="$1" mode="${2:-644}" staged="$RUN_DIR/staged.$$"
 	cat > "$staged"

@@ -45,13 +45,18 @@ COMMAND_ARGS=()
 
 usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
 
+step_list_value() {
+	if [[ -z "$2" || "$2" == -* ]]; then echo "$1 needs a list of steps, for example $1 shell,git (see ./setup.sh --list)" >&2; return 1; fi
+	echo "$2"
+}
+
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--list) COMMAND=list ;;
-		--only) ONLY="$2"; shift ;;
-		--only=*) ONLY="${1#*=}" ;;
-		--skip) SKIP="$2"; shift ;;
-		--skip=*) SKIP="${1#*=}" ;;
+		--only) ONLY="$(step_list_value "$1" "${2:-}")" || exit 1; shift ;;
+		--only=*) ONLY="$(step_list_value --only "${1#*=}")" || exit 1 ;;
+		--skip) SKIP="$(step_list_value "$1" "${2:-}")" || exit 1; shift ;;
+		--skip=*) SKIP="$(step_list_value --skip "${1#*=}")" || exit 1 ;;
 		--dry-run) DRY_RUN=1 ;;
 		--tuxedo) WITH_TUXEDO=1 ;;
 		-h | --help) usage; exit 0 ;;
@@ -81,6 +86,7 @@ PACKAGE_MANAGER="$(detect_package_manager)"
 PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF -e "${ASDF_DATA_DIR:-$HOME/.asdf}/shims" -e "$HOME/.asdf/shims" | paste -sd: -)"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$MISE_SHIMS:$HOME/.dotnet/tools:$HOME/go/bin:$PATH"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+export USER="${USER:-$(id -un)}"
 
 # Steps run in subshells, so a Homebrew installed by one step is put on PATH here, before each step.
 load_brew_env() {

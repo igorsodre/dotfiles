@@ -21,8 +21,8 @@ packages_for() {
 	done
 }
 
-# Packages that conflict with one already installed that does the same job.
-SATISFIED_BY="tealdeer:tldr"
+# Packages that conflict with one already installed that does the same job. docker-ce and its plugins come from Docker's own repository.
+SATISFIED_BY="tealdeer:tldr docker.io:docker-ce moby-engine:docker-ce docker-buildx:docker-buildx-plugin docker-compose-v2:docker-compose-plugin docker-compose:docker-compose-plugin"
 
 native_installed() {
 	local pair
@@ -44,7 +44,7 @@ native_installed_exactly() {
 native_install() {
 	case "$PACKAGE_MANAGER" in
 		pacman) as_root pacman -S --needed --noconfirm "$@" ;;
-		apt) as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "$@" ;;
+		apt) as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --no-remove "$@" ;;
 		dnf) as_root dnf install -y "$@" ;;
 		zypper) as_root zypper --non-interactive install --no-recommends "$@" ;;
 	esac
@@ -89,7 +89,7 @@ install_flatpak() {
 	for id in "$@"; do flatpak info "$id" >/dev/null 2>&1 || missing+=("$id"); done
 	[[ ${#missing[@]} == 0 ]] && { info "ok: $* (Flatpak)"; return 0; }
 	has flatpak || { warn "flatpak is missing, so these were skipped: ${missing[*]}"; return 1; }
-	# The container tests set this: Flatpak runtimes are gigabytes and need a session bus.
+	# Flatpak runtimes are gigabytes and need a session bus, which test containers do not have.
 	[[ -n "${DOTFILES_TEST_SKIP_FLATPAK:-}" ]] && { info "test run: not installing ${missing[*]}"; return 0; }
 	run flatpak install --user -y --noninteractive flathub "${missing[@]}"
 }

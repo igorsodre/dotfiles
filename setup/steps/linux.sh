@@ -3,7 +3,7 @@
 step_system() {
 	sudo_timeout
 	case "$PACKAGE_MANAGER" in
-		pacman) pacman_options; aur_helper_bootstrap; as_root pacman -Syu --noconfirm ;;
+		pacman) pacman_options; as_root pacman -Syu --noconfirm; aur_helper_bootstrap ;;
 		apt) apt_repositories ;;
 		dnf) rpm_repositories /etc/yum.repos.d ;;
 		zypper) rpm_repositories /etc/zypp/repos.d ;;
@@ -12,10 +12,12 @@ step_system() {
 }
 
 sudo_timeout() {
-	local file=/etc/sudoers.d/10-dotfiles-timeout line="Defaults:$USER timestamp_timeout=560"
+	local file=/etc/sudoers.d/10-dotfiles-timeout line="Defaults:$USER timestamp_timeout=560" visudo
 	if [[ "$(id -u)" != 0 ]] && [[ "$(as_root cat "$file" 2>/dev/null)" == "$line" ]]; then info "ok: $file"; return 0; fi
 	printf '%s\n' "$line" > "$RUN_DIR/sudoers"
-	if has visudo && ! visudo -cqf "$RUN_DIR/sudoers"; then
+	# Debian keeps visudo in /usr/sbin, which is not on a normal user's PATH.
+	visudo="$(command -v visudo || echo /usr/sbin/visudo)"
+	if [[ -x "$visudo" ]] && ! "$visudo" -cqf "$RUN_DIR/sudoers"; then
 		warn "the sudoers line did not pass visudo, so it was not installed"
 		return 1
 	fi
@@ -49,7 +51,7 @@ apt_repositories() {
 	install_native curl ca-certificates gpg
 	[[ -d /etc/apt/keyrings ]] || as_root install -d -m 0755 /etc/apt/keyrings
 	apt_key https://packages.microsoft.com/keys/microsoft.asc /etc/apt/keyrings/microsoft.asc
-	put_root_file /etc/apt/sources.list.d/vscode.sources <<'SRC'
+	apt_source vscode https://packages.microsoft.com/repos/code <<'SRC'
 Types: deb
 URIs: https://packages.microsoft.com/repos/code
 Suites: stable
@@ -58,7 +60,7 @@ Architectures: amd64 arm64 armhf
 Signed-By: /etc/apt/keyrings/microsoft.asc
 SRC
 	apt_key https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg /etc/apt/keyrings/brave-browser.gpg
-	put_root_file /etc/apt/sources.list.d/brave-browser.sources <<'SRC'
+	apt_source brave-browser https://brave-browser-apt-release.s3.brave.com <<'SRC'
 Types: deb
 URIs: https://brave-browser-apt-release.s3.brave.com/
 Suites: stable
@@ -67,7 +69,7 @@ Signed-By: /etc/apt/keyrings/brave-browser.gpg
 SRC
 	apt_key https://packages.mozilla.org/apt/repo-signing-key.gpg /etc/apt/keyrings/packages.mozilla.org.asc
 	mozilla_key_check /etc/apt/keyrings/packages.mozilla.org.asc
-	put_root_file /etc/apt/sources.list.d/mozilla.sources <<'SRC'
+	apt_source mozilla https://packages.mozilla.org/apt <<'SRC'
 Types: deb
 URIs: https://packages.mozilla.org/apt
 Suites: mozilla
@@ -81,6 +83,34 @@ Pin: origin packages.mozilla.org
 Pin-Priority: 1000
 SRC
 	as_root apt-get update
+}
+
+# apt_source <name> <uri>: writes stdin to sources.list.d/<name>.sources, unless another enabled source file uses that URI (apt rejects two keys for one URI).
+apt_source() {
+	local target="/etc/apt/sources.list.d/$1.sources" file other=""
+	for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+		[[ -f "$file" && "$file" != "$target" ]] || continue
+		if apt_file_enables "$file" "^[^#]*${2//./\\.}/?([[:space:]]|$)"; then other="$file"; break; fi
+	done
+	if [[ -z "$other" ]]; then put_root_file "$target"; return; fi
+	cat > /dev/null
+	info "ok: $other already lists $2"
+	if [[ -e "$target" ]]; then as_root rm -f "$target"; fi
+}
+
+# apt_file_enables <file> <regex>: true when an entry not marked Enabled: no (or false, off, 0) has a line matching regex.
+# deb822 entries are separated by blank lines, and a one-line .list file is one entry per line.
+apt_file_enables() {
+	RE="$2" awk 'BEGIN { RS = "" }
+		{
+			n = split($0, line, "\n"); hit = 0; off = 0
+			for (i = 1; i <= n; i++) {
+				if (line[i] ~ ENVIRON["RE"]) hit = 1
+				if (tolower(line[i]) ~ /^enabled:[ \t]*(no|false|off|without|disable|0)([ \t\r]|$)/) off = 1
+			}
+			if (hit && !off) found = 1
+		}
+		END { exit !found }' "$1"
 }
 
 apt_key() {
@@ -184,8 +214,18 @@ install_yq() {
 	local arch
 	case "$(machine_arch)" in x64) arch=amd64 ;; arm64) arch=arm64 ;; *) warn "no yq build for $(uname -m)"; return 1 ;; esac
 	run mkdir -p "$HOME/.local/bin"
-	download "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_$arch" "$HOME/.local/bin/yq"
-	run chmod +x "$HOME/.local/bin/yq"
+	download "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_$arch" "$RUN_DIR/yq"
+	[[ "$DRY_RUN" == 1 ]] && return 0
+	if [[ "$(sha256_of "$RUN_DIR/yq")" != "$(yq_sha256 "$arch")" ]]; then warn "the yq download has an unexpected checksum"; return 1; fi
+	install -m 755 "$RUN_DIR/yq" "$HOME/.local/bin/yq"
+}
+
+# sha256 of each binary in the yq release, from the GitHub release assets.
+yq_sha256() {
+	case "$1" in
+		amd64) echo 8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f ;;
+		arm64) echo 189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b ;;
+	esac
 }
 
 install_nerd_fonts() {
@@ -198,6 +238,12 @@ install_nerd_fonts() {
 	return $status
 }
 
+# rustup conflicts with Ubuntu's Rust packages (rustc, cargo, rustfmt and others), so this is the one setup.sh apt install allowed to remove packages.
+apt_rustup() {
+	native_installed rustup && { info "ok: rustup"; return 0; }
+	as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y rustup
+}
+
 # Ubuntu names the Compose v2 package docker-compose-v2; Debian calls it docker-compose.
 apt_docker_compose() {
 	if apt-cache show docker-compose-v2 >/dev/null 2>&1; then install_native docker-compose-v2; else install_native docker-compose; fi
@@ -205,7 +251,7 @@ apt_docker_compose() {
 
 woeusb_hint() {
 	has woeusb && { info "ok: woeusb"; return 0; }
-	note_manual "WoeUSB-ng has no package on this system: see https://github.com/WoeUSB/WoeUSB-ng#installation"
+	note_manual "WoeUSB-ng has no package on this system: install it with pipx install WoeUSB-ng (it needs wxPython), see https://github.com/WoeUSB/WoeUSB-ng#installation"
 }
 
 tuxedo_hint() {
@@ -242,13 +288,14 @@ in_group() { id -nG "$USER" | tr ' ' '\n' | grep -qx "$1"; }
 ssh_agent() {
 	if systemctl --user cat ssh-agent.socket >/dev/null 2>&1; then
 		systemctl --user is-enabled ssh-agent.socket >/dev/null 2>&1 || run systemctl --user enable --now ssh-agent.socket
-		local askpass=""
+		local askpass="" conf="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/ssh-agent.conf"
 		has ksshaskpass && askpass="$(command -v ksshaskpass)"
 		{
 			echo 'SSH_AUTH_SOCK=${XDG_RUNTIME_DIR}/ssh-agent.socket'
 			if [[ -n "$askpass" ]]; then echo "SSH_ASKPASS=$askpass"; echo 'SSH_ASKPASS_REQUIRE=prefer'; fi
-		} | put_file "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/ssh-agent.conf"
-		note_relogin "the ssh-agent socket (SSH_AUTH_SOCK)"
+		} > "$RUN_DIR/ssh-agent.conf"
+		cmp -s "$RUN_DIR/ssh-agent.conf" "$conf" || note_relogin "the ssh-agent socket (SSH_AUTH_SOCK)"
+		put_file "$conf" < "$RUN_DIR/ssh-agent.conf"
 	else
 		info "this system has no ssh-agent.socket user unit; keeping its own agent"
 	fi
