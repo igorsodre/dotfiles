@@ -10,7 +10,11 @@ step_devtools() {
 	if has mise; then
 		part mise_install
 	else
-		warn "mise is missing (the packages step installs it)"; failed=1
+		if [[ "$DRY_RUN" == 1 ]]; then
+			info "[dry-run] mise is not installed yet, so its tools were not checked"
+		else
+			warn "mise is missing (the $([[ "$OS" == darwin ]] && echo brewfile || echo packages) step installs it)"; failed=1
+		fi
 	fi
 	part rust_tools
 	part python_tools
@@ -42,7 +46,7 @@ rust_tools() {
 
 python_tools() {
 	has uv || install_uv || return 1
-	if ! uv python find >/dev/null 2>&1; then run uv python install; fi
+	if ! (cd "$RUN_DIR" && uv python find --managed-python) >/dev/null 2>&1; then run uv python install; fi
 	if uv tool list 2>/dev/null | grep -q '^ruff '; then info "ok: ruff"; else run uv tool install ruff; fi
 }
 
@@ -70,7 +74,7 @@ go_tools() {
 	info "ok: gopls and dlv"
 }
 
-# Moves the tools asdf manages to mise and rustup, then removes asdf after a typed yes.
+# Checks that mise, uv and rustup provide the tools asdf has, reinstalls asdf's cargo crates, then removes asdf after a typed yes.
 step_asdf_migrate() {
 	local asdf_dir="${ASDF_DATA_DIR:-$HOME/.asdf}"
 	if ! has asdf && [[ ! -d "$asdf_dir" ]]; then
@@ -88,7 +92,7 @@ step_asdf_migrate() {
 	local missing=() tool installed
 	has mise || missing+=(mise)
 	outside_asdf rustup || missing+=(rustup)
-	for tool in $(asdf_tool_commands); do outside_asdf "$tool" || missing+=("$tool"); done
+	for tool in $(asdf_tool_commands); do replaced_outside_asdf "$tool" || missing+=("$tool"); done
 	installed="$(cargo install --list 2>/dev/null | awk '/^[^ ]/{print $1}')" || true
 	for crate in $crates; do
 		grep -qx "$crate" <<<"$installed" || run cargo binstall -y "$crate" || missing+=("$crate")
@@ -121,6 +125,15 @@ outside_asdf() {
 	[[ "$path" != "${ASDF_DATA_DIR:-$HOME/.asdf}"/* ]]
 }
 
+# replaced_outside_asdf <command>: mise or uv must provide it, because macOS has /usr/bin/java and python3 stubs.
+replaced_outside_asdf() {
+	case "$1" in
+		node | pnpm | dotnet | go | java) has mise && (cd "$RUN_DIR" && MISE_OVERRIDE_TOOL_VERSIONS_FILENAMES=none mise which "$1") >/dev/null 2>&1 ;;
+		python3) has uv && (cd "$RUN_DIR" && uv python find --managed-python) >/dev/null 2>&1 ;;
+		*) outside_asdf "$1" ;;
+	esac
+}
+
 # The command each tool in ~/.tool-versions provides. Ruby is left out on purpose: nothing needs it.
 asdf_tool_commands() {
 	[[ -f "$HOME/.tool-versions" ]] || return 0
@@ -132,6 +145,8 @@ asdf_tool_commands() {
 			golang | go) echo go ;;
 			python) echo python3 ;;
 			java | pnpm) echo "$tool" ;;
+			ruby | rust | '' | \#*) ;;
+			*) warn "asdf's $tool is not checked: install it another way first if you still use it" ;;
 		esac
 	done < "$HOME/.tool-versions"
 }

@@ -8,15 +8,44 @@ GHOSTTY_BACKGROUND=1318275.png
 step_homebrew() {
 	if has brew; then info "ok: $(brew --version | head -n 1)"; return 0; fi
 	run env NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-	[[ -x /opt/homebrew/bin/brew ]] && eval "$(/opt/homebrew/bin/brew shellenv)"
+	load_brew_env
 	has brew || [[ "$DRY_RUN" == 1 ]]
 }
 
 step_brewfile() {
-	has brew || { warn "Homebrew is missing (run the homebrew step)"; return 1; }
+	if ! has brew; then
+		[[ "$DRY_RUN" == 1 ]] && { info "[dry-run] install everything in setup/Brewfile once Homebrew is installed"; return 0; }
+		warn "Homebrew is missing (run the homebrew step)"
+		return 1
+	fi
 	export HOMEBREW_BUNDLE_FILE="$REPO_DIR/setup/Brewfile"
 	if brew bundle check --no-upgrade >/dev/null 2>&1; then info "ok: everything in setup/Brewfile"; return 0; fi
+	local foreign
+	foreign="$(apps_without_cask)" || true
+	if [[ -n "$foreign" ]]; then
+		warn "Homebrew cannot install a cask over an app it did not install: $foreign"
+		note_manual "Apps installed without Homebrew ($foreign): run brew install --cask --adopt <cask> for each, or move the app to the Trash, then run ./setup.sh --only brewfile"
+	fi
 	run brew bundle install --no-upgrade
+}
+
+# Prints the apps from the Brewfile's casks that are in /Applications but were not installed by Homebrew.
+apps_without_cask() {
+	local casks
+	casks="$(sed -n 's/^cask "\([^"]*\)".*/\1/p' "$HOMEBREW_BUNDLE_FILE")"
+	# shellcheck disable=SC2086 # one argument per cask
+	brew info --json=v2 --cask $casks 2>/dev/null | python3 -I -c '
+import json, os, sys
+apps = []
+for cask in json.load(sys.stdin)["casks"]:
+    if cask.get("installed"):
+        continue
+    for artifact in cask.get("artifacts", []):
+        for app in artifact.get("app", []) if isinstance(artifact, dict) else []:
+            if isinstance(app, str) and os.path.exists("/Applications/" + app):
+                apps.append(cask["token"] + " (" + app + ")")
+print(", ".join(apps))
+'
 }
 
 step_mac_apps() {
@@ -32,7 +61,8 @@ step_mac_apps() {
 	launch_agent com.dotfiles.copyq
 	note_manual "Allow Accessibility for CopyQ, LinearMouse, Rectangle, Raycast and DockDoor in System Settings > Privacy & Security (see docs/mac-setup.md). CopyQ needs it again after every update."
 	note_manual "Turn on 'Launch at login' in LinearMouse, Rectangle, Raycast, DockDoor and Stats (docs/mac-setup.md)."
-	note_manual "Caps Lock to Escape on every keyboard: System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys (docs/mac-setup.md)."
+	note_manual "If a keyboard still sends Caps Lock, set it to Escape in System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys (docs/mac-setup.md)."
+	note_manual "Allow LinearMouse and Ghostty to access the Documents folder when macOS asks: their settings are files in this repo (docs/mac-setup.md)."
 	return $failed
 }
 
@@ -115,11 +145,20 @@ PY
 	if brew services list 2>/dev/null | grep -q '^colima .*started'; then info "ok: colima runs at login"; else run brew services start colima; fi
 }
 
+# launchd reads a job's plist only when the job is loaded, so a changed plist means unloading the old job first.
 launch_agent() {
-	local label="$1" target="$HOME/Library/LaunchAgents/$1.plist"
+	local label="$1" target="$HOME/Library/LaunchAgents/$1.plist" domain changed=0
+	domain="gui/$(id -u)"
+	cmp -s "$REPO_DIR/setup/mac/$label.plist" "$target" || changed=1
 	put_file "$target" < "$REPO_DIR/setup/mac/$label.plist"
-	if launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then info "ok: $label is loaded"; return 0; fi
-	run launchctl bootstrap "gui/$(id -u)" "$target" || warn "could not load $label"
+	if launchctl print "$domain/$label" >/dev/null 2>&1; then
+		[[ $changed == 0 ]] && { info "ok: $label is loaded"; return 0; }
+		run launchctl bootout "$domain/$label" || true
+		# bootout returns before launchd has removed the job, and bootstrap fails while it is still there.
+		local tries=0
+		while [[ "$DRY_RUN" != 1 && $tries -lt 10 ]] && launchctl print "$domain/$label" >/dev/null 2>&1; do sleep 0.5; tries=$((tries + 1)); done
+	fi
+	run launchctl bootstrap "$domain" "$target" || warn "could not load $label"
 }
 
 # dset <domain> <key> <type> <value> [-currentHost]: writes a default when it differs.
@@ -153,6 +192,7 @@ step_mac_defaults() {
 	run mkdir -p "$HOME/Pictures/Screenshots"
 	dset com.apple.screencapture location -string "$HOME/Pictures/Screenshots"
 	dset com.apple.screencapture type -string png
+	dset com.apple.AppleMultitouchTrackpad Clicking -bool true
 	dset com.apple.driver.AppleBluetoothMultitouch.trackpad Clicking -bool true
 	dset NSGlobalDomain com.apple.mouse.tapBehavior -int 1
 	dset NSGlobalDomain com.apple.mouse.tapBehavior -int 1 -currentHost

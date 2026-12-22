@@ -13,7 +13,7 @@ the person at the Mac for those permissions.
 - UnnaturalScrollWheels is removed, because LinearMouse replaces it.
 - Ghostty with the colours and background of the Konsole profile.
 - Colima for Docker, started at login.
-- A login agent that maps Caps Lock to Escape on the built-in keyboard.
+- A login agent that maps Caps Lock to Escape with `hidutil` without `--matching`, which is meant to cover every keyboard (not tested on a Mac).
 - Finder, Dock, keyboard and screenshot settings with `defaults write`.
 
 ## Steps in System Settings
@@ -30,6 +30,12 @@ System Settings > Privacy & Security > Accessibility. Turn on:
 
 If UnnaturalScrollWheels is still in the list, remove it.
 
+### Documents folder access
+
+The repo lives in ~/Documents, and the LinearMouse and Ghostty settings are files in the repo.
+When macOS asks whether LinearMouse or Ghostty may access the Documents folder, click Allow.
+If you clicked Don't Allow, turn it on in System Settings > Privacy & Security > Files and Folders.
+
 ### Open at login
 
 Open each app once and turn on its "Launch at login" setting: LinearMouse, Rectangle, Raycast, DockDoor, Stats.
@@ -42,7 +48,7 @@ LinearMouse reverses only the mouse wheel.
 
 ### Caps Lock as Escape
 
-The login agent covers the built-in keyboard. For each external keyboard:
+The login agent is meant to map Caps Lock on every keyboard. If a keyboard still sends Caps Lock, for example one plugged in after login, set it per keyboard:
 
 1. System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys.
 2. Choose the keyboard at the top.

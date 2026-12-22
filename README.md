@@ -47,7 +47,7 @@ When a step fails, paste the summary into a new Claude Code session.
 | packages | the packages in `setup/packages.txt` for this distro |
 | homebrew, brewfile | macOS: Homebrew and `setup/Brewfile` |
 | devtools | mise (Node, pnpm, .NET 10, Go, Java from `config/mise/config.toml`), rustup, uv, and their tools |
-| asdf-migrate | moves from asdf to mise and rustup, then removes asdf after asking |
+| asdf-migrate | checks that mise, uv and rustup provide what asdf had, reinstalls its cargo crates, then removes asdf after asking (versions are not copied) |
 | shell | oh-my-zsh, its plugins, powerlevel10k, links to `.zshrc`, `.p10k.zsh`, lsd settings, zsh as the login shell |
 | git | git defaults and delta |
 | editor | VS Code and Neovim (`vscode/install.sh`, see `vscode/README.md`) |
