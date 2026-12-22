@@ -34,7 +34,7 @@ stub plasmashell
 run_setup() {
 	env -i PATH="$STUBS:/usr/bin:/bin" HOME="$WORK/home" USER="$USER" TERM=dumb \
 		XDG_CONFIG_HOME="$WORK/home/.config" XDG_DATA_HOME="$WORK/home/.local/share" XDG_CACHE_HOME="$WORK/home/.cache" \
-		FORCE_PLASMA=1 PLASMA_CHANGEICONS="$STUBS/plasma-changeicons" \
+		FORCE_PLASMA=1 WAYLAND_DISPLAY=kde-check PLASMA_CHANGEICONS="$STUBS/plasma-changeicons" \
 		bash "$REPO_DIR/setup.sh" --only kde-look,kde-panel "$@" < /dev/null
 }
 
@@ -57,9 +57,11 @@ check "Kvantum theme installed" '[[ -f "$C/Kvantum/Orchis-dark/Orchis-dark.kvcon
 check "icons installed" '[[ -f "$D/icons/Magna-Dark-Icons/index.theme" ]]'
 check "splash installed" '[[ -f "$D/plasma/look-and-feel/Sweet-Mars/metadata.json" ]]'
 check "Plasma style has its colours and icons" '[[ -f "$D/plasma/desktoptheme/Orchis-dark/colors" && -d "$D/plasma/desktoptheme/Orchis-dark/icons" ]]'
+check "global theme, colours and cursor applied" '[[ "$(read_kde kdeglobals KDE LookAndFeelPackage)/$(read_kde kdeglobals General ColorScheme)/$(read_kde kcminputrc Mouse cursorTheme)" == com.github.vinceliuice.Orchis-dark/OrchisDark/Adwaita ]]'
 check "Caps Lock is Escape" '[[ "$(read_kde kxkbrc Layout Options)" == caps:escape ]]'
 check "key repeat 200/40" '[[ "$(read_kde kcminputrc Keyboard RepeatDelay)/$(read_kde kcminputrc Keyboard RepeatRate)" == 200/40 ]]'
 check "CopyQ on Meta+V" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group copyq.desktop --key _launch)" == Meta+V ]]'
+check "CopyQ launcher toggles CopyQ" 'grep -qx "Exec=copyq toggle" "$D/applications/copyq.desktop"'
 WALK_LINE='Walk Through Windows of Current Application=Alt+'"'"',Alt+`\tMeta+`,Walk Through Windows of Current Application'
 check "walk-through shortcut matches the KDE file format" 'grep -qxF "$WALK_LINE" "$C/kglobalshortcutsrc"'
 check "lock screen picture" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image)" == "$WORK/home/Pictures/Wallpapers/1309053.jpg" ]]'

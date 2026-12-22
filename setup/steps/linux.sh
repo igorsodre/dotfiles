@@ -38,13 +38,16 @@ aur_helper_bootstrap() {
 		return
 	fi
 	as_root pacman -S --needed --noconfirm git base-devel
+	if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] build yay-bin from the AUR"; return 0; fi
 	run rm -rf "$RUN_DIR/yay-bin"
 	run git clone --depth 1 https://aur.archlinux.org/yay-bin.git "$RUN_DIR/yay-bin"
 	(cd "$RUN_DIR/yay-bin" && run makepkg -si --noconfirm)
 }
 
 apt_repositories() {
-	as_root install -d -m 0755 /etc/apt/keyrings
+	if ! compgen -G '/var/lib/apt/lists/*_Packages' >/dev/null; then as_root apt-get update; fi
+	install_native curl ca-certificates gpg
+	[[ -d /etc/apt/keyrings ]] || as_root install -d -m 0755 /etc/apt/keyrings
 	apt_key https://packages.microsoft.com/keys/microsoft.asc /etc/apt/keyrings/microsoft.asc
 	put_root_file /etc/apt/sources.list.d/vscode.sources <<'SRC'
 Types: deb
@@ -90,7 +93,7 @@ apt_key() {
 mozilla_key_check() {
 	has gpg || { info "gpg is missing, so the Mozilla key fingerprint was not checked"; return 0; }
 	[[ "$DRY_RUN" == 1 ]] && return 0
-	mkdir -p -m 700 "$RUN_DIR/gnupg"
+	[[ -d "$RUN_DIR/gnupg" ]] || mkdir -m 700 "$RUN_DIR/gnupg"
 	GNUPGHOME="$RUN_DIR/gnupg" gpg --batch --show-keys --with-colons "$1" 2>/dev/null | grep -q '^fpr:*35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3:' && return 0
 	warn "the Mozilla signing key at $1 has an unexpected fingerprint; removing it"
 	as_root rm -f "$1"
@@ -135,19 +138,19 @@ rpm_repo_file() {
 }
 
 step_packages() {
-	local groups="dev" status=0
+	local groups="dev" failed=0
 	if is_desktop; then groups="$groups desktop"; fi
 	if is_plasma; then groups="$groups kde"; fi
 	if [[ "$WITH_TUXEDO" == 1 ]]; then groups="$groups tuxedo"; note_reboot "the TUXEDO drivers"; fi
 	info "groups: base $groups"
 	local cells=() cell
 	while IFS= read -r cell; do cells+=("$cell"); done < <(packages_for base)
-	install_cells "${cells[@]}" || status=1
-	flathub_remote || status=1
+	part install_cells "${cells[@]}"
+	part flathub_remote
 	cells=()
 	while IFS= read -r cell; do cells+=("$cell"); done < <(packages_for $groups)
-	install_cells "${cells[@]}" || status=1
-	return $status
+	part install_cells "${cells[@]}"
+	return $failed
 }
 
 is_desktop() { [[ -n "${XDG_CURRENT_DESKTOP:-}${WAYLAND_DISPLAY:-}${DISPLAY:-}" || "$FORCE_DESKTOP" == 1 ]]; }
@@ -190,9 +193,14 @@ install_nerd_fonts() {
 	for name in FiraCode JetBrainsMono Hack; do
 		if ls "$(nerd_font_dir "$name")"/*.ttf >/dev/null 2>&1; then info "ok: $name Nerd Font"; continue; fi
 		if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] install the $name Nerd Font"; continue; fi
-		install_nerd_font "$name" && info "installed the $name Nerd Font" || status=1
+		if install_nerd_font "$name"; then info "installed the $name Nerd Font"; else status=1; fi
 	done
 	return $status
+}
+
+# Ubuntu names the Compose v2 package docker-compose-v2; Debian calls it docker-compose.
+apt_docker_compose() {
+	if apt-cache show docker-compose-v2 >/dev/null 2>&1; then install_native docker-compose-v2; else install_native docker-compose; fi
 }
 
 woeusb_hint() {
@@ -205,7 +213,7 @@ tuxedo_hint() {
 }
 
 step_services() {
-	local status=0
+	local status=0 failed=0
 	if ! has systemctl || [[ ! -d /run/systemd/system ]]; then
 		info "systemd is not running here, so services were not enabled"
 		return 0
@@ -224,8 +232,8 @@ step_services() {
 		fi
 	fi
 	if has bluetoothctl; then as_root systemctl enable --now bluetooth.service || status=1; fi
-	ssh_agent || status=1
-	return $status
+	part ssh_agent
+	[[ $status == 0 && $failed == 0 ]]
 }
 
 in_group() { id -nG "$USER" | tr ' ' '\n' | grep -qx "$1"; }

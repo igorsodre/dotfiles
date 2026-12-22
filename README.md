@@ -11,7 +11,10 @@ cd ~/Documents/Projects/dotfiles
 ```
 
 Run it as your own user, without `sudo`. It asks for your password once. Running it again is safe: steps that are
-already done print `ok` and change nothing.
+already done print `ok`. A second run still refreshes the package lists on Arch, Debian, Ubuntu and openSUSE,
+upgrades the Arch repository packages (`pacman -Syu`), pulls the zsh plugins and powerlevel10k, and runs
+`vscode/install.sh`. Other systems get no package upgrades. mise installs only versions that are missing, so it keeps
+the installed `latest` versions (`mise upgrade` moves them); a newer mise can move `lts` to a new Node major.
 
 Supported systems: Arch and EndeavourOS, Debian and Ubuntu (26.04 LTS), Fedora, openSUSE Tumbleweed, and macOS.
 
@@ -30,7 +33,7 @@ When a step fails, paste the summary into a new Claude Code session.
 ./setup.sh --list               # the steps for this system
 ./setup.sh --only shell,git     # run only these steps
 ./setup.sh --skip kde-look      # run all steps except these
-./setup.sh --dry-run            # print what would change, change nothing
+./setup.sh --dry-run            # print what would change; the run log is still written
 ./setup.sh --tuxedo             # also install the TUXEDO laptop drivers (Arch)
 ./setup.sh cleanup              # remove old themes, fonts and samba from this PC, after asking
 ./setup.sh vm-share <vm>        # share ~/Shared with a libvirt VM (docs/windows-vm.md)
@@ -62,5 +65,11 @@ file names. `LS`, `LL`, `LA`, `LST` and `LAT` list files with lsd. Other notes a
 
 ```bash
 setup/test/containers.sh            # runs setup.sh in Arch, Ubuntu, Fedora and openSUSE containers (needs Docker)
+setup/test/kde-check.sh <cache>     # the KDE steps in a temporary home, with stub Plasma tools
+setup/test/zsh-check.sh             # zsh/functions.zsh and .zshrc
+setup/test/vm-check.sh              # vm-share against libvirt's test driver
+setup/test/mac-files-check.sh       # Brewfile, plists, LinearMouse and Ghostty configs, shellcheck
 vscode/test.sh                      # the editor setup
 ```
+
+Over SSH or a text console the `desktop` package group is skipped; `FORCE_DESKTOP=1 ./setup.sh` installs it anyway.

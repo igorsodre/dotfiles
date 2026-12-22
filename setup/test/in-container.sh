@@ -24,7 +24,7 @@ run1=$?
 as_tester ./setup.sh --only "$STEPS" > /out/run2.log 2>&1
 run2=$?
 snapshot() {
-	find / -xdev \( -path /proc -o -path /sys -o -path /tmp -o -path /dev -o -path /run -o -path /var/log -o -path /var/cache \
+	find / -xdev \( -path /proc -o -path /sys -o -path /tmp -o -path /dev -o -path /run -o -path /out -o -path /var/log -o -path /var/cache \
 		-o -path /home/tester/.local/state -o -path /home/tester/.cache \) -prune -o -printf '%p %s %T@ %C@\n' 2>/dev/null | sort
 }
 snapshot > /tmp/before-dry-run

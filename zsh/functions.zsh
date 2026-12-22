@@ -8,7 +8,7 @@ _confirm() {
 
 # With one argument that is not a path or an option, searches file names under . (case-insensitive).
 find() {
-	if (( $# == 1 )) && [[ $1 != -* && ! -e $1 ]]; then
+	if (( $# == 1 )) && [[ $1 != -* && $1 != */* && ! -e $1 ]]; then
 		command find . -iname "*$1*"
 	else
 		command find "$@"
@@ -63,7 +63,7 @@ git-hidden() { git ls-files -v | awk '/^S /{print substr($0, 3)}' }
 # Lists the node_modules and dist folders under the current folder, then asks before deleting them.
 clean-build-dirs() {
 	local -a dirs=(**/(node_modules|dist)(N/))
-	dirs=(${dirs:#*/node_modules/*})
+	dirs=(${dirs:#*node_modules/*})
 	(( ${#dirs} )) || { print "nothing to delete"; return 0 }
 	print -l -- $dirs
 	_confirm "Delete these ${#dirs} folders?" || return 1
@@ -75,11 +75,13 @@ doupgrade() {
 	if [[ $OSTYPE == darwin* ]]; then
 		brew update && brew upgrade && brew cleanup
 	elif (( $+commands[paru] || $+commands[yay] )); then
-		local aur=paru
-		(( $+commands[paru] )) || aur=yay
+		local aur=yay
+		(( $+commands[yay] )) || aur=paru
 		$aur -Syu || return
 		local -a orphans=(${(f)"$(pacman -Qtdq)"})
 		(( ${#orphans} )) && sudo pacman -Rns -- "${orphans[@]}"
+	elif (( $+commands[pacman] )); then
+		sudo pacman -Syu
 	elif (( $+commands[apt-get] )); then
 		sudo apt-get update && sudo apt-get full-upgrade && sudo apt-get autoremove
 	elif (( $+commands[dnf] )); then

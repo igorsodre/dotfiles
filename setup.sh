@@ -5,7 +5,7 @@
 #   ./setup.sh --list             show the steps
 #   ./setup.sh --only a,b         run only these steps
 #   ./setup.sh --skip a,b         run all steps except these
-#   ./setup.sh --dry-run          print what would change, change nothing
+#   ./setup.sh --dry-run          print what would change; the run log is still written
 #   ./setup.sh --tuxedo           also install the TUXEDO laptop drivers (Arch)
 #   ./setup.sh cleanup            remove leftovers of earlier setups, after asking
 #   ./setup.sh vm-share <vm>      share ~/Shared with a libvirt VM through virtiofs
@@ -43,7 +43,7 @@ SKIP=""
 COMMAND=steps
 COMMAND_ARGS=()
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -55,8 +55,12 @@ while [[ $# -gt 0 ]]; do
 		--dry-run) DRY_RUN=1 ;;
 		--tuxedo) WITH_TUXEDO=1 ;;
 		-h | --help) usage; exit 0 ;;
-		cleanup | vm-share) COMMAND="$1"; shift; COMMAND_ARGS=("$@"); break ;;
-		*) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+		cleanup | vm-share) COMMAND="$1" ;;
+		-*) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+		*)
+			[[ "$COMMAND" == vm-share ]] || { echo "Unknown argument: $1" >&2; usage >&2; exit 1; }
+			COMMAND_ARGS+=("$1")
+			;;
 	esac
 	shift
 done
@@ -73,9 +77,19 @@ if [[ "$COMMAND" == list ]]; then
 fi
 
 PACKAGE_MANAGER="$(detect_package_manager)"
+# asdf's shims would hide the rustup, cargo and dotnet that the devtools step installs.
+PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF -e "${ASDF_DATA_DIR:-$HOME/.asdf}/shims" -e "$HOME/.asdf/shims" | paste -sd: -)"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$MISE_SHIMS:$HOME/.dotnet/tools:$HOME/go/bin:$PATH"
-[[ -x /opt/homebrew/bin/brew ]] && eval "$(/opt/homebrew/bin/brew shellenv)"
-[[ -x /usr/local/bin/brew && "$(uname -m)" == x86_64 ]] && eval "$(/usr/local/bin/brew shellenv)"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+
+# Steps run in subshells, so a Homebrew installed by one step is put on PATH here, before each step.
+load_brew_env() {
+	if [[ -x /opt/homebrew/bin/brew ]]; then
+		eval "$(/opt/homebrew/bin/brew shellenv)"
+	elif [[ -x /usr/local/bin/brew ]]; then
+		eval "$(/usr/local/bin/brew shellenv)"
+	fi
+}
 
 selected_steps() {
 	local step
@@ -90,16 +104,17 @@ for name in ${ONLY//,/ } ${SKIP//,/ }; do
 	[[ " $ALL_STEPS " == *" $name "* ]] || { echo "Unknown step: $name (see ./setup.sh --list)" >&2; exit 1; }
 done
 
+make_run_dir
+trap 'stop_sudo; rm -rf "$RUN_DIR"' EXIT
 mkdir -p "$STATE_DIR"
 exec > >(tee -a "$LOG_FILE") 2>&1
-trap 'rm -rf "$RUN_DIR"' EXIT
 say "setup.sh $(date '+%Y-%m-%d %H:%M') on $(system_description)"
 start_sudo || { echo "Could not get root; stopping." >&2; exit 1; }
 
 case "$COMMAND" in
 	cleanup) run_step cleanup ;;
-	vm-share) VM_NAME="${COMMAND_ARGS[0]}"; run_step vm-share ;;
-	*) for step in $(selected_steps); do run_step "$step"; done ;;
+	vm-share) VM_NAME="${COMMAND_ARGS[0]:-}"; run_step vm-share ;;
+	*) for step in $(selected_steps); do load_brew_env; run_step "$step"; done ;;
 esac
 print_summary
 [[ -s "$RUN_DIR/failed" ]] && exit 2

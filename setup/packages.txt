@@ -1,5 +1,5 @@
 # group|what|pacman|apt|dnf|zypper
-# A cell holds package names, "-" (none), aur:<name>, flatpak:<id> or fn:<function in setup/steps/packages.sh>.
+# A cell holds package names, "-" (none), aur:<name>, flatpak:<id> or fn:<function in setup/steps/linux.sh>.
 # Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo only with --tuxedo.
 base|git|git|git|git|git
 base|curl|curl|curl|curl|curl
@@ -33,8 +33,8 @@ dev|ranger|ranger|ranger|ranger|ranger
 dev|mise|mise|fn:install_mise|fn:install_mise|fn:install_mise
 dev|uv|uv|fn:install_uv|uv|fn:install_uv
 dev|rustup|rustup|rustup|fn:install_rustup|rustup
-dev|docker|docker docker-compose docker-buildx|docker.io docker-compose-v2 docker-buildx|moby-engine docker-compose docker-buildx|docker docker-compose docker-buildx
-dev|virtual machines|qemu-full libvirt virt-manager virt-install virtiofsd dnsmasq swtpm edk2-ovmf|qemu-system-x86 libvirt-daemon-system virt-manager virtinst virtiofsd ovmf swtpm-tools|qemu-kvm libvirt-daemon-kvm virt-manager virt-install virtiofsd edk2-ovmf swtpm|qemu-x86 libvirt-daemon-qemu virt-manager virt-install virtiofsd qemu-ovmf-x86_64 swtpm
+dev|docker|docker docker-compose docker-buildx|docker.io fn:apt_docker_compose docker-buildx|moby-engine docker-compose docker-buildx|docker docker-compose docker-buildx
+dev|virtual machines|qemu-full libvirt virt-manager virt-install virtiofsd dnsmasq swtpm edk2-ovmf|qemu-system-x86 libvirt-daemon-system virt-manager virtinst virtiofsd ovmf swtpm-tools libxml2-utils|qemu-kvm libvirt-daemon-kvm libvirt-daemon-config-network virt-manager virt-install virtiofsd edk2-ovmf swtpm|qemu-x86 libvirt-daemon-qemu libvirt-daemon-config-network virt-manager virt-install virtiofsd qemu-ovmf-x86_64 swtpm libxml2-tools
 dev|woeusb-ng|aur:woeusb-ng|fn:woeusb_hint|fn:woeusb_hint|fn:woeusb_hint
 desktop|fonts|ttf-firacode-nerd ttf-jetbrains-mono-nerd ttf-hack-nerd ttf-fira-code ttf-jetbrains-mono ttf-hack|fonts-firacode fonts-jetbrains-mono fonts-hack|fira-code-fonts jetbrains-mono-fonts source-foundry-hack-fonts|fira-code-fonts jetbrains-mono-fonts hack-fonts
 desktop|nerd fonts|-|fn:install_nerd_fonts|fn:install_nerd_fonts|fn:install_nerd_fonts

@@ -20,20 +20,20 @@ step_brewfile() {
 }
 
 step_mac_apps() {
-	local status=0
-	install_copyq || status=1
-	configure_copyq || status=1
+	local failed=0
+	part install_copyq
+	part configure_copyq
 	link_file "$REPO_DIR/config/linearmouse/linearmouse.json" "$HOME/Library/Application Support/linearmouse/linearmouse.json"
-	remove_unnatural_scroll_wheels || status=1
+	part remove_unnatural_scroll_wheels
 	printf 'config-file = %s\nbackground-image = %s\n' "$REPO_DIR/config/ghostty/config.ghostty" "$HOME/Pictures/Wallpapers/$GHOSTTY_BACKGROUND" \
 		| put_file "$HOME/.config/ghostty/config.ghostty"
-	colima_docker || status=1
+	part colima_docker
 	launch_agent com.dotfiles.capslock-escape
 	launch_agent com.dotfiles.copyq
 	note_manual "Allow Accessibility for CopyQ, LinearMouse, Rectangle, Raycast and DockDoor in System Settings > Privacy & Security (see docs/mac-setup.md). CopyQ needs it again after every update."
 	note_manual "Turn on 'Launch at login' in LinearMouse, Rectangle, Raycast, DockDoor and Stats (docs/mac-setup.md)."
 	note_manual "Caps Lock to Escape on every keyboard: System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys (docs/mac-setup.md)."
-	return $status
+	return $failed
 }
 
 install_copyq() {
@@ -57,7 +57,9 @@ install_copyq() {
 	# CopyQ is not notarized; its install guide removes the quarantine flag and signs the app locally.
 	run xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
 	run codesign --force --deep --sign - "$app"
-	run ln -sf "$app/Contents/MacOS/CopyQ" "$(brew --prefix)/bin/copyq"
+	local prefix
+	prefix="$(brew --prefix)" && [[ -n "$prefix" ]] || { warn "Homebrew is missing, so the copyq command was not linked"; return 1; }
+	run ln -sf "$app/Contents/MacOS/CopyQ" "$prefix/bin/copyq"
 	note_manual "CopyQ was installed or updated: remove and add it again under Privacy & Security > Accessibility."
 }
 

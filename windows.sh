@@ -1,7 +1,7 @@
 # go to: https://github.com/microsoft/winget-cli   > releases latest > download the .msixbundle file and install it
 
 # enable hyper-v, linux subsystem on features
-# install all fonts from the "f" folder
+# install the FiraCode Nerd Font: https://github.com/ryanoasis/nerd-fonts/releases (FiraCode.zip)
 
 winget install --id=hluk.CopyQ  -e
 # add to startup: reg add "HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run" /v CopyQ /t REG_SZ /d "C:\Program Files (x86)\CopyQ\copyq.exe"

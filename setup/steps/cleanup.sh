@@ -42,7 +42,23 @@ collect_cleanup() {
 	cleanup_except "$data/konsole" Sodre.profile MonaLisa.colorscheme default.keytab 'bookmarks*'
 	cleanup_match "$data/fonts" 'powerline|nerd font complete|^3270'
 	[[ -d /usr/share/fonts/custom ]] && ! pacman_owns /usr/share/fonts/custom && CLEANUP_ROOT_LIST+="/usr/share/fonts/custom"$'\n'
+	[[ -d "$config/klassy" ]] && CLEANUP_LIST+="$config/klassy"$'\n'
+	unowned_klassy
 	return 0
+}
+
+# Klassy was built from source with make install, so no package owns its files.
+unowned_klassy() {
+	has pacman || return 0
+	local path
+	while IFS= read -r path; do
+		pacman_owns "$path" || CLEANUP_ROOT_LIST+="$path"$'\n'
+	done < <(find /usr/bin /usr/lib /usr/share -iname '*klassy*' -prune -print 2>/dev/null)
+}
+
+# samba is only offered when it was installed on purpose and no package needs it.
+samba_removable() {
+	has pacman && pacman -Qqe samba >/dev/null 2>&1 && LC_ALL=C pacman -Qi samba | grep -q '^Required By *: None'
 }
 
 pacman_owns() { has pacman && pacman -Qo "$1" >/dev/null 2>&1; }
@@ -50,7 +66,7 @@ pacman_owns() { has pacman && pacman -Qo "$1" >/dev/null 2>&1; }
 step_cleanup() {
 	collect_cleanup
 	local packages=()
-	if has pacman && pacman -Q samba >/dev/null 2>&1; then packages+=(samba); fi
+	if samba_removable; then packages+=(samba); fi
 	local colorls=0
 	has gem && gem list -i '^colorls$' >/dev/null 2>&1 && colorls=1
 	if [[ -z "$CLEANUP_LIST$CLEANUP_ROOT_LIST" && ${#packages[@]} == 0 && $colorls == 0 ]]; then
@@ -67,8 +83,10 @@ step_cleanup() {
 	ask_yes "Delete everything listed above?" || { info "nothing deleted"; return 0; }
 	printf '%s' "$CLEANUP_LIST" | while IFS= read -r path; do [[ -n "$path" ]] && rm -rf -- "$path"; done
 	printf '%s' "$CLEANUP_ROOT_LIST" | while IFS= read -r path; do [[ -n "$path" ]] && as_root rm -rf -- "$path"; done
-	[[ ${#packages[@]} -gt 0 ]] && as_root pacman -Rns --noconfirm "${packages[@]}"
-	[[ $colorls == 1 ]] && gem uninstall -x colorls
-	has fc-cache && fc-cache -f >/dev/null
+	if has fc-cache; then fc-cache -f >/dev/null; fi
+	local status=0
+	if [[ $colorls == 1 ]]; then gem uninstall -x colorls || status=1; fi
+	if [[ ${#packages[@]} -gt 0 ]]; then as_root pacman -Rns --noconfirm "${packages[@]}" || status=1; fi
 	info "deleted"
+	return $status
 }

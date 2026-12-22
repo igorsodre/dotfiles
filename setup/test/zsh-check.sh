@@ -27,15 +27,17 @@ export CALLS="$WORK/calls"
 
 zrun() { (cd "$WORK/tree" && env HOME="$WORK/home" PATH="$STUBS:/usr/bin:/bin" CALLS="$CALLS" zsh -f -c "source '$REPO_DIR/zsh/functions.zsh'; $1"); }
 
-mkdir -p "$WORK/tree/app/node_modules/dep/node_modules" "$WORK/tree/app/dist" "$WORK/tree/src" "$WORK/tree/keep"
+mkdir -p "$WORK/tree/app/node_modules/dep/node_modules" "$WORK/tree/app/dist" "$WORK/tree/src" "$WORK/tree/keep" "$WORK/tree/node_modules/lib/dist"
 touch "$WORK/tree/src/MyFile.ts" "$WORK/tree/keep/other.txt"
 
 check "find <text> searches names, ignoring case" '[[ "$(zrun "find myfile")" == ./src/MyFile.ts ]]'
 check "find <existing folder> lists it" '[[ "$(zrun "find src")" == "$(printf "src\nsrc/MyFile.ts")" ]]'
+check "find <missing path with a slash> runs find" '! zrun "find no/such" >/dev/null 2>&1'
 check "find with options runs find" '[[ "$(zrun "find . -name other.txt")" == ./keep/other.txt ]]'
 check "gateway-ip prints the default gateway" '[[ "$(zrun gateway-ip)" == 192.168.15.1 ]]'
 check "clean-build-dirs keeps everything on no" 'zrun "clean-build-dirs" <<< n >/dev/null; [[ -d "$WORK/tree/app/node_modules" && -d "$WORK/tree/app/dist" ]]'
-check "clean-build-dirs lists only top node_modules and dist" '[[ "$(zrun "clean-build-dirs" <<< n | grep -c /)" == 2 ]]'
+check "clean-build-dirs keeps everything on Enter" 'zrun "clean-build-dirs" <<< "" >/dev/null; [[ -d "$WORK/tree/app/node_modules" && -d "$WORK/tree/node_modules" ]]'
+check "clean-build-dirs lists only outer node_modules and dist" '[[ "$(zrun "clean-build-dirs" <<< n | grep -c "^app/\|^node_modules$")" == 3 && -z "$(zrun "clean-build-dirs" <<< n | grep "^node_modules/")" ]]'
 check "clean-build-dirs deletes on yes" 'zrun "clean-build-dirs" <<< y >/dev/null; [[ ! -e "$WORK/tree/app/node_modules" && ! -e "$WORK/tree/app/dist" && -d "$WORK/tree/src" ]]'
 : > "$CALLS"
 check "docker-nuke stops on a wrong word" '! zrun "docker-nuke" <<< nope >/dev/null && ! grep -q "rm" "$CALLS"'
@@ -46,7 +48,8 @@ git -C "$WORK/tree" init -q && git -C "$WORK/tree" add keep/other.txt && git -C 
 check "git-hide hides a tracked file" 'zrun "git-hide keep/other.txt" && echo x >> "$WORK/tree/keep/other.txt" && [[ -z "$(git -C "$WORK/tree" status --porcelain keep)" && "$(zrun git-hidden)" == keep/other.txt ]]'
 check "git-unhide shows it again" 'zrun "git-unhide keep/other.txt" && [[ -n "$(git -C "$WORK/tree" status --porcelain keep)" ]]'
 
-zshrc_out="$(env -i HOME="$WORK/home" PATH="/usr/bin:/bin" TERM=dumb ZDOTDIR="$WORK/home" zsh -i -c "source '$REPO_DIR/.zshrc'; alias LL; print \$DOTFILES; (( \$+functions[doupgrade] )) && print has-doupgrade" 2>&1)"
+ln -s "$REPO_DIR/.zshrc" "$WORK/home/.zshrc"
+zshrc_out="$(env -i HOME="$WORK/home" PATH="/usr/bin:/bin" TERM=dumb ZDOTDIR="$WORK/home" zsh -i -c " alias LL; print \$DOTFILES; (( \$+functions[doupgrade] )) && print has-doupgrade" 2>&1)"
 check ".zshrc loads without oh-my-zsh and prints no error" '[[ "$zshrc_out" != *"not found"* && "$zshrc_out" != *rror* ]] || { echo "$zshrc_out"; false; }'
 check ".zshrc finds the repo and the functions" '[[ "$zshrc_out" == *"$REPO_DIR"* && "$zshrc_out" == *has-doupgrade* ]]'
 check ".zshrc sets the lsd aliases" '[[ "$zshrc_out" == *"LL='"'"'lsd -la --git'"'"'"* ]]'

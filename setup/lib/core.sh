@@ -3,7 +3,7 @@
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 RUN_STAMP="$(date +%Y%m%d-%H%M%S)"
 LOG_FILE="$STATE_DIR/setup-$RUN_STAMP.log"
-RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-setup.XXXXXX")"
+RUN_DIR=""
 DRY_RUN=0
 SUDO=sudo
 STEP_RESULTS=()
@@ -70,8 +70,30 @@ start_sudo() {
 	say "Some steps need root. Enter your password once:"
 	"$SUDO" -v || return 1
 	local parent=$$
-	(while kill -0 "$parent" 2>/dev/null; do "$SUDO" -n true 2>/dev/null; sleep 50; done) &
+	(while kill -0 "$parent" 2>/dev/null; do "$SUDO" -n true; sleep 50; done) >/dev/null 2>&1 &
+	SUDO_KEEPALIVE_PID=$!
 }
+
+stop_sudo() {
+	[[ -n "${SUDO_KEEPALIVE_PID:-}" ]] && kill "$SUDO_KEEPALIVE_PID" 2>/dev/null
+	return 0
+}
+
+# part <function> [args]: runs one part of a step with errexit, when the step itself is not called from if, || or &&.
+# A failure sets the caller's local "failed" and the step goes on.
+part() {
+	local status errexit=0
+	[[ $- == *e* ]] && errexit=1
+	set +e
+	( set -e; "$@" )
+	status=$?
+	[[ $errexit == 1 ]] && set -e
+	# shellcheck disable=SC2034 # sets the calling step's local "failed"
+	[[ $status == 0 ]] || { warn "$1 failed"; failed=1; }
+	return 0
+}
+
+make_run_dir() { RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-setup.XXXXXX")"; }
 
 # run_step <name>: runs step_<name> in a subshell with errexit, keeps its output, and records the result.
 run_step() {

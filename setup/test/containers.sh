@@ -32,7 +32,7 @@ image_of() {
 # The copy keeps the repo's files but not .git or the large wallpaper folder; links may point at missing files.
 REPO_COPY="$OUT/repo"
 rm -rf "$REPO_COPY" && mkdir -p "$REPO_COPY"
-(cd "$REPO_DIR" && tar --exclude=./.git --exclude=./f/Wallpapers --exclude='./f/*Font*' --exclude=./f/FiraCode --exclude=./f/Hack --exclude=./f/JetBrainsMono -cf - .) | tar -xf - -C "$REPO_COPY"
+(cd "$REPO_DIR" && tar --exclude=./.git --exclude=./f/Wallpapers -cf - .) | tar -xf - -C "$REPO_COPY"
 
 run_distro() {
 	local distro="$1" image

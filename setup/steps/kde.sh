@@ -14,16 +14,16 @@ PLASMA_CHANGEICONS="${PLASMA_CHANGEICONS:-/usr/lib/plasma-changeicons}"
 step_kde_look() {
 	if ! is_plasma; then info "not a Plasma desktop: skipped"; return 0; fi
 	has kwriteconfig6 || { warn "kwriteconfig6 is missing (it comes with Plasma 6)"; return 1; }
-	local status=0
-	install_themes || status=1
-	apply_theme || status=1
+	local failed=0
+	part install_themes
+	part apply_theme
 	kde_settings
 	kde_shortcuts
 	konsole_profile
 	if has qdbus6 && qdbus6 org.kde.KWin >/dev/null 2>&1; then run qdbus6 org.kde.KWin /KWin reconfigure || true; fi
 	note_relogin "the keyboard layout, key repeat and global shortcuts"
 	note_manual "KDE steps without a command (tiling layout, mouse acceleration, login screen): see docs/kde-setup.md"
-	return $status
+	return $failed
 }
 
 # fetch_path <github repo> <commit> <path in repo>: prints the local folder holding that path at that commit.
@@ -80,6 +80,11 @@ install_themes() {
 
 apply_theme() {
 	local status=0
+	# The plasma-apply tools abort without a display, for example over SSH.
+	if [[ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]; then
+		note_manual "Log in to Plasma, then run: ./setup.sh --only kde-look (the theme needs a running desktop)"
+		return 0
+	fi
 	if [[ "$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage)" == com.github.vinceliuice.Orchis-dark ]]; then
 		info "ok: global theme Orchis-dark"
 	else
@@ -143,6 +148,16 @@ kde_settings() {
 
 kde_shortcuts() {
 	local tab=$'\t'
+	# The packaged CopyQ launcher only shows the window; this one toggles it.
+	put_file "${XDG_DATA_HOME:-$HOME/.local/share}/applications/copyq.desktop" <<'DESKTOP'
+[Desktop Entry]
+Exec=copyq toggle
+Name=copyq toggle
+NoDisplay=true
+StartupNotify=false
+Type=Application
+X-KDE-GlobalAccel-CommandShortcut=true
+DESKTOP
 	kset kglobalshortcutsrc services/copyq.desktop _launch Meta+V
 	kset kglobalshortcutsrc plasmashell show-on-mouse-pos "none,Meta+V,Show Clipboard Items at Mouse Position"
 	kset kglobalshortcutsrc plasmashell clipboard_action "none,Meta+Ctrl+X,Automatic Action Popup Menu"
