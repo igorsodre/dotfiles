@@ -15,7 +15,7 @@ if [[ $OSTYPE == darwin* ]]; then
 else
   BOB_NVIM_BIN="${XDG_DATA_HOME:-$HOME/.local/share}/bob/nvim-bin"
 fi
-path=("$HOME/.local/bin" "$BOB_NVIM_BIN" "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "$HOME/go/bin" "$HOME/.opencode/bin" $path)
+path=("$BOB_NVIM_BIN" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.dotnet/tools" "$HOME/go/bin" "$HOME/.opencode/bin" $path)
 [[ -d "$HOME/Android/Sdk" ]] && export ANDROID_HOME="$HOME/Android/Sdk" && path+=("$ANDROID_HOME/platform-tools")
 
 if (( $+commands[nvim] )); then
@@ -56,7 +56,15 @@ if [[ -z $SSH_AUTH_SOCK && -S "$XDG_RUNTIME_DIR/ssh-agent.socket" ]]; then
 fi
 
 (( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
-(( $+commands[ng] )) && source <(ng completion script)
+# ng completion script starts Node, so its output is kept until ng changes.
+if (( $+commands[ng] )); then
+  _ng_completion="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/ng-completion.zsh"
+  if [[ ! -s $_ng_completion || $commands[ng] -nt $_ng_completion ]]; then
+    mkdir -p ${_ng_completion:h} && ng completion script >| $_ng_completion
+  fi
+  source $_ng_completion
+  unset _ng_completion
+fi
 
 source "$DOTFILES/zsh/functions.zsh"
 
@@ -91,9 +99,10 @@ else
   alias openhere='xdg-open . &> /dev/null'
   alias openenvironment='sudoedit /etc/environment'
   alias alert='notify-send --urgency=low -i "$([ $? = 0 ] && echo terminal || echo error)" "$(fc -ln -1 | sed -e '\''s/[;&|][[:space:]]*alert$//'\'')"'
-  alias update-mirrors='sudo cp /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.bak && rate-mirrors arch --max-delay 43200 | sudo tee /etc/pacman.d/mirrorlist'
+  unalias update-mirrors update-mirrors-eos 2>/dev/null
+  function update-mirrors { install-ranked-mirrors /etc/pacman.d/mirrorlist arch --max-delay 43200 }
   alias eos-mirrors='eos-rankmirrors --sort rate --timeout 15'
-  alias update-mirrors-eos='sudo cp /etc/pacman.d/endeavouros-mirrorlist /etc/pacman.d/endeavouros-mirrorlist.$(date +%Y.%m.%d-%H.%M.%S) && rate-mirrors endeavouros | sudo tee /etc/pacman.d/endeavouros-mirrorlist'
+  function update-mirrors-eos { install-ranked-mirrors /etc/pacman.d/endeavouros-mirrorlist endeavouros }
   alias update-all-mirrors='update-mirrors && update-mirrors-eos && paru -Syyu'
   alias update-keyring='sudo pacman -Sy archlinux-keyring endeavouros-keyring && sudo pacman -Su'
 fi

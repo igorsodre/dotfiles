@@ -3945,3 +3945,6 @@ tab_width = 4
 indent_style = space
 indent_size = 2
 tab_width = 2
+
+[{setup.sh,setup/**.sh,vscode/**.sh,zsh/**.zsh}]
+indent_style = tab

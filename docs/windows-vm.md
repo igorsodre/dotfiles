@@ -63,3 +63,17 @@ powercfg /h off
 ```
 
 Then check that the service runs: `Get-Service VirtioFsSvc` shows `Running`.
+
+### Known problems
+
+The virtio-win documentation calls Windows virtiofs a "Tech Preview"
+([Virtiofs: Shared file system](https://github.com/virtio-win/kvm-guest-drivers-windows/wiki/Virtiofs:-Shared-file-system)).
+From that page:
+
+- Shares are case-sensitive unless you set the `CaseInsensitive` registry value, which "may not work properly".
+- Some WinFsp file-system tests fail and are skipped, for example setting the system attribute on a file.
+- Its setup for more than one share uses WinFsp's launcher, with VirtioFsSvc stopped.
+
+Reported elsewhere: kernel memory (pool tag `Mmdi`) grew until Windows ran out of memory
+([WinFsp issue 534](https://github.com/winfsp/winfsp/issues/534), closed in 2023; the WinFsp maintainer said WinFsp is not the cause). Check the
+[virtio-win issues](https://github.com/virtio-win/kvm-guest-drivers-windows/issues) for the current state.

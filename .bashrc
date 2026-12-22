@@ -100,9 +100,9 @@ export LESS_TERMCAP_ue=$'\e[0m'
 export LESS_TERMCAP_us=$'\e[1;4;31m'
 
 find() {
-    if [ $# = 1 ];
+    if [ $# = 1 ] && [[ $1 != -* && $1 != */* && ! -e $1 ]];
     then
-        command find . -iname "*$@*"
+        command find . -iname "*$1*"
     else
         command find "$@"
     fi

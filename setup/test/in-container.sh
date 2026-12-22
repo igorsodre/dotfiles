@@ -9,20 +9,36 @@ elif command -v apt-get >/dev/null; then
 elif command -v dnf >/dev/null; then
 	dnf install -y -q sudo >/dev/null
 elif command -v zypper >/dev/null; then
-	zypper --non-interactive -q install --force-resolution sudo shadow gawk >/dev/null
+	zypper --non-interactive -q install --force-resolution sudo shadow gawk findutils diffutils >/dev/null
 fi
 useradd -m -s /bin/bash tester
 printf 'Defaults:tester verifypw=any\ntester ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/tester
 chmod 440 /etc/sudoers.d/tester
 cp -a /repo /home/tester/dotfiles && chown -R tester: /home/tester/dotfiles
 
+# An apt machine set up by hand before: VS Code's repository with another key file, which setup must keep and not duplicate.
+if command -v apt-get >/dev/null; then
+	curl -fsSL -o /usr/share/keyrings/microsoft-old.asc https://packages.microsoft.com/keys/microsoft.asc
+	echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/microsoft-old.asc] https://packages.microsoft.com/repos/code stable main" > /etc/apt/sources.list.d/vscode.list
+fi
+
 as_tester() { sudo -u tester -H bash -lc "cd ~/dotfiles && FORCE_DESKTOP=1 FORCE_PLASMA=1 DOTFILES_TEST_SKIP_FLATPAK=1 $*"; }
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fi; }
 
+# Files that exist and their sizes, without the folders that refresh commands rewrite on every run.
+file_list() {
+	find / -xdev \( -path /proc -o -path /sys -o -path /tmp -o -path /dev -o -path /run -o -path /out -o -path /var/log -o -path /var/cache \
+		-o -path /var/lib/pacman/sync -o -path /var/lib/apt/lists -o -path /var/lib/rpm -o -path /usr/lib/sysimage -o -path /var/lib/dnf -o -path /var/lib/zypp \
+		-o -path /home/tester/.local/state -o -path /home/tester/.cache -o -path /home/tester/.rustup -o -path '/home/tester/.local/share/mise/*' \
+		-o -name .git \) -prune -o -printf '%p %y %s\n' 2>/dev/null | sort
+}
 as_tester ./setup.sh --only "$STEPS" > /out/run1.log 2>&1
 run1=$?
+file_list > /tmp/before-run2
 as_tester ./setup.sh --only "$STEPS" > /out/run2.log 2>&1
 run2=$?
+file_list > /tmp/after-run2
+run2_files="$(comm -3 /tmp/before-run2 /tmp/after-run2 | head -n 20)"
 snapshot() {
 	find / -xdev \( -path /proc -o -path /sys -o -path /tmp -o -path /dev -o -path /run -o -path /out -o -path /var/log -o -path /var/cache \
 		-o -path /home/tester/.local/state -o -path /home/tester/.cache \) -prune -o -printf '%p %s %T@ %C@\n' 2>/dev/null | sort
@@ -30,14 +46,18 @@ snapshot() {
 snapshot > /tmp/before-dry-run
 as_tester ./setup.sh --dry-run --only "$STEPS" > /out/dry.log 2>&1
 snapshot > /tmp/after-dry-run
-changed="$(diff /tmp/before-dry-run /tmp/after-dry-run | grep '^[<>]' | head)"
+changed="$(comm -3 /tmp/before-dry-run /tmp/after-dry-run | head)"
 
 check "first run has no failed step" '[[ $run1 == 0 ]]'
 check "second run has no failed step" '[[ $run2 == 0 ]]'
 # Commands that refresh or check run every time; anything else in the second run is a change.
 repeated="$(grep -E '^  \+ ' /out/run2.log | grep -vE 'pacman -Syu|apt-get update|zypper .*refresh|rpm --import|git -C .* pull|rustup component add|mise install|vscode/install.sh' || true)"
-check "second run changes nothing" '[[ -z "$repeated" ]] || { echo "$repeated" | head; false; }'
-check "dry run changes no file" '[[ -z "$changed" ]] || { echo "$changed"; false; }'
+check "second run runs no change command" '[[ -z "$repeated" ]] || { echo "$repeated" | head; false; }'
+check "second run adds, removes or resizes no file" '[[ -s /tmp/before-run2 && -z "$run2_files" ]] || { echo "$run2_files"; false; }'
+if command -v apt-get >/dev/null; then
+	check "apt keeps an existing VS Code source and still updates" '[[ ! -e /etc/apt/sources.list.d/vscode.sources ]] && apt-get update -qq >/dev/null 2>&1'
+fi
+check "dry run changes no file" '[[ -s /tmp/before-dry-run && -z "$changed" ]] || { echo "$changed"; false; }'
 check "dry run has no failed step" 'grep -q "^  ok " /out/dry.log && ! grep -q "FAILED" /out/dry.log'
 check "the home .zshrc links into the repo" '[[ "$(readlink /home/tester/.zshrc)" == /home/tester/dotfiles/.zshrc ]]'
 check "no nested links inside the repo" '[[ -z "$(find /home/tester/dotfiles -type l)" ]]'

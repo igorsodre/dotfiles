@@ -33,7 +33,7 @@ grep -r "text" . --exclude-dir=node_modules
 
 ## Konsole: Shift+Return in Claude Code and other terminal apps
 
-Konsole sends the same code for Return and Shift+Return. To make Shift+Return different:
+Konsole's default key table sends `\EOM` for Shift+Return. To send the sequence below instead:
 
 1. Settings > Edit Current Profile > Keyboard > Edit.
 2. Add a key binding: key `Return+Shift`, output `\r\E[H\E\x7fa`.

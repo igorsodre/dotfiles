@@ -32,7 +32,7 @@ export CALLS="$WORK/calls"
 
 zrun() { (cd "$WORK/tree" && env HOME="$WORK/home" PATH="$STUBS:/usr/bin:/bin" CALLS="$CALLS" zsh -f -c "source '$REPO_DIR/zsh/functions.zsh'; $1"); }
 
-mkdir -p "$WORK/tree/app/node_modules/dep/node_modules" "$WORK/tree/app/dist" "$WORK/tree/src" "$WORK/tree/keep" "$WORK/tree/node_modules/lib/dist"
+mkdir -p "$WORK/tree/app/node_modules/dep/node_modules" "$WORK/tree/app/dist" "$WORK/tree/src" "$WORK/tree/keep" "$WORK/tree/node_modules/lib/dist" "$WORK/tree/.venv/lib/pkg/dist"
 touch "$WORK/tree/src/MyFile.ts" "$WORK/tree/keep/other.txt"
 
 check "find <text> searches names, ignoring case" '[[ "$(zrun "find myfile")" == ./src/MyFile.ts ]]'
@@ -44,6 +44,7 @@ check "clean-build-dirs keeps everything on no" 'zrun "clean-build-dirs" <<< n >
 check "clean-build-dirs keeps everything on Enter" 'zrun "clean-build-dirs" <<< "" >/dev/null; [[ -d "$WORK/tree/app/node_modules" && -d "$WORK/tree/node_modules" ]]'
 check "clean-build-dirs lists only outer node_modules and dist" '[[ "$(zrun "clean-build-dirs" <<< n | grep -c "^app/\|^node_modules$")" == 3 && -z "$(zrun "clean-build-dirs" <<< n | grep "^node_modules/")" ]]'
 check "clean-build-dirs deletes on yes" 'zrun "clean-build-dirs" <<< y >/dev/null; [[ ! -e "$WORK/tree/app/node_modules" && ! -e "$WORK/tree/app/dist" && -d "$WORK/tree/src" ]]'
+check "clean-build-dirs leaves hidden folders alone" '[[ -d "$WORK/tree/.venv/lib/pkg/dist" ]]'
 : > "$CALLS"
 check "docker-nuke stops on a wrong word" '! zrun "docker-nuke" <<< nope >/dev/null && ! grep -q "rm" "$CALLS"'
 : > "$CALLS"

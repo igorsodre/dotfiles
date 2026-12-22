@@ -62,12 +62,29 @@ git-hidden() { git ls-files -v | awk '/^S /{print substr($0, 3)}' }
 
 # Lists the node_modules and dist folders under the current folder, then asks before deleting them.
 clean-build-dirs() {
-	local -a dirs=(**/(node_modules|dist)(N/))
-	dirs=(${dirs:#*node_modules/*})
+	local -a dirs=(${(f)"$(command find . -mindepth 1 -type d \( -name '.*' -prune -o \( -name node_modules -o -name dist \) -prune -print \) 2>/dev/null)"})
+	dirs=(${dirs#./})
 	(( ${#dirs} )) || { print "nothing to delete"; return 0 }
 	print -l -- $dirs
 	_confirm "Delete these ${#dirs} folders?" || return 1
 	rm -rf -- "${dirs[@]}"
+}
+
+# install-ranked-mirrors <mirrorlist> <rate-mirrors arguments...>: installs the ranked list only when it has servers, after a dated backup.
+install-ranked-mirrors() {
+	local target=$1 ranked
+	shift
+	(( $+commands[rate-mirrors] )) || { print -u2 "rate-mirrors is not installed"; return 1 }
+	ranked=$(mktemp) || return 1
+	if ! rate-mirrors "$@" >| $ranked || ! grep -q '^Server' $ranked; then
+		print -u2 "rate-mirrors found no servers, so $target was not changed"
+		rm -f $ranked
+		return 1
+	fi
+	sudo cp $target $target.$(date +%Y%m%d-%H%M%S).bak && sudo install -m 644 $ranked $target
+	local status_=$?
+	rm -f $ranked
+	return $status_
 }
 
 # Updates the system packages and the tools this repo installs.
