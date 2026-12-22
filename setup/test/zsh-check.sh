@@ -18,6 +18,11 @@ case "$1 $2" in
 	"volume ls") printf 'v1\n' ;;
 esac
 SH
+cat > "$STUBS/sudo" <<'SH'
+#!/bin/sh
+echo "sudo $* editor=$SUDO_EDITOR" >> "$CALLS"
+SH
+printf '#!/bin/sh\n' > "$STUBS/code"
 cat > "$STUBS/ip" <<'SH'
 #!/bin/sh
 echo "default via 192.168.15.1 dev enp5s0 proto dhcp metric 100"
@@ -43,6 +48,11 @@ check "clean-build-dirs deletes on yes" 'zrun "clean-build-dirs" <<< y >/dev/nul
 check "docker-nuke stops on a wrong word" '! zrun "docker-nuke" <<< nope >/dev/null && ! grep -q "rm" "$CALLS"'
 : > "$CALLS"
 check "docker-nuke removes containers and volumes" 'zrun "docker-nuke" <<< nuke >/dev/null && grep -qx "docker rm -f -- c1 c2" "$CALLS" && grep -qx "docker volume rm -- v1" "$CALLS"'
+
+: > "$CALLS"
+check "supercode edits through sudo -e with VS Code" 'zrun "supercode /etc/hosts" && grep -qx "sudo -e -- /etc/hosts editor=$STUBS/code --wait" "$CALLS"'
+check "supercode replaces an old supercode alias" 'zrun "alias supercode=x; source $REPO_DIR/zsh/functions.zsh; whence -w supercode" | grep -q "supercode: function"'
+check "supercode without a file prints the usage" '! zrun supercode 2>/dev/null'
 
 git -C "$WORK/tree" init -q && git -C "$WORK/tree" add keep/other.txt && git -C "$WORK/tree" -c user.name=t -c user.email=t@t commit -qm init
 check "git-hide hides a tracked file" 'zrun "git-hide keep/other.txt" && echo x >> "$WORK/tree/keep/other.txt" && [[ -z "$(git -C "$WORK/tree" status --porcelain keep)" && "$(zrun git-hidden)" == keep/other.txt ]]'

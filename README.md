@@ -58,8 +58,9 @@ When a step fails, paste the summary into a new Claude Code session.
 ## Shell
 
 `.zshrc` works on Linux and macOS. Functions are in `zsh/functions.zsh`: `doupgrade`, `docker-clean`, `docker-nuke`,
-`git-hide`, `git-unhide`, `git-hidden`, `clean-build-dirs`, `gateway-ip`, `kvm-nested`, and `find <text>` to search
-file names. `LS`, `LL`, `LA`, `LST` and `LAT` list files with lsd. Other notes are in `docs/notes.md`.
+`git-hide`, `git-unhide`, `git-hidden`, `clean-build-dirs`, `gateway-ip`, `kvm-nested`, `supercode <file>` to edit a
+root-owned file in VS Code, and `find <text>` to search file names. `LS`, `LL`, `LA`, `LST` and `LAT` list files
+with lsd. Other notes are in `docs/notes.md`.
 
 ## Tests
 

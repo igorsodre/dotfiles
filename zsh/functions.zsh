@@ -139,3 +139,12 @@ init-localstack() {
 		docker compose up -d localcloud
 	)
 }
+
+# Edits root-owned files in VS Code: VS Code edits a copy as you, and sudo writes it back (new files are owned by root).
+# The full path is passed because sudo looks the editor up in secure_path, not in your PATH.
+unalias supercode 2>/dev/null
+function supercode {
+	(( $# )) || { print -u2 "usage: supercode <file>..."; return 1 }
+	(( $+commands[code] )) || { print -u2 "VS Code's code command is not on PATH"; return 1 }
+	SUDO_EDITOR="$commands[code] --wait" sudo -e -- "$@"
+}
