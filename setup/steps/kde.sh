@@ -9,19 +9,28 @@ MAGNA=16444a850ca0809f757e0d7d68c371796e0776ff
 SWEET=72f4396417a10482554aeb6b8568a9c579982965
 WALLPAPER=fantasy_30.jpg
 LOCK_WALLPAPER=1309053.jpg
+# Theme names, also kept by the cleanup command.
+LOOK_AND_FEEL=com.github.vinceliuice.Orchis-dark
+DESKTOP_THEME=Orchis-dark
+KVANTUM_THEME=Orchis-dark
+DECORATION_THEME=Orchis-dark_Nvidia
+COLOR_SCHEME=OrchisDark
+ICON_THEME=Magna-Dark-Icons
+SPLASH_THEME=Sweet-Mars
 PLASMA_CHANGEICONS="${PLASMA_CHANGEICONS:-/usr/lib/plasma-changeicons}"
 
 step_kde_look() {
 	if ! is_plasma; then info "not a Plasma desktop: skipped"; return 0; fi
 	has kwriteconfig6 || { warn "kwriteconfig6 is missing (it comes with Plasma 6)"; return 1; }
 	local failed=0
+	rm -f "$RUN_DIR/kde-changed"
 	part install_themes
 	part apply_theme
 	kde_settings
 	kde_shortcuts
 	konsole_profile
 	if has qdbus6 && qdbus6 org.kde.KWin >/dev/null 2>&1; then run qdbus6 org.kde.KWin /KWin reconfigure || true; fi
-	note_relogin "the keyboard layout, key repeat and global shortcuts"
+	[[ -e "$RUN_DIR/kde-changed" ]] && note_relogin "the KDE settings this run changed (for example the keyboard layout and key repeat)"
 	note_manual "KDE steps without a command (tiling layout, mouse acceleration, login screen): see docs/kde-setup.md"
 	return $failed
 }
@@ -62,20 +71,20 @@ install_themes() {
 	orchis="$(fetch_path vinceliuice/Orchis-kde "$ORCHIS_KDE" .)" || { warn "could not download Orchis-kde"; return 1; }
 	magna="$(fetch_path L4ki/Magna-Plasma-Themes "$MAGNA" "Magna Icons Themes/Magna-Dark-Icons")" || { warn "could not download the Magna icons"; return 1; }
 	sweet="$(fetch_path EliverLara/Sweet "$SWEET" kde/plasma/look-and-feel/Plasma6/Sweet-Mars)" || { warn "could not download the Sweet-Mars splash"; return 1; }
-	install_dir "$orchis/aurorae/Orchis-dark_Nvidia" "$DATA_HOME/aurorae/themes/Orchis-dark_Nvidia" "$ORCHIS_KDE"
-	install_dir "$orchis/Kvantum/Orchis-dark" "$CONFIG_HOME/Kvantum/Orchis-dark" "$ORCHIS_KDE"
-	install_dir "$orchis/plasma/look-and-feel/com.github.vinceliuice.Orchis-dark" "$DATA_HOME/plasma/look-and-feel/com.github.vinceliuice.Orchis-dark" "$ORCHIS_KDE"
-	install_dir "$orchis/plasma/desktoptheme/Orchis-dark" "$DATA_HOME/plasma/desktoptheme/Orchis-dark" "$ORCHIS_KDE"
-	if [[ "$DRY_RUN" != 1 && ! -e "$DATA_HOME/plasma/desktoptheme/Orchis-dark/icons" ]]; then
-		cp -R "$orchis/plasma/desktoptheme/icons" "$DATA_HOME/plasma/desktoptheme/Orchis-dark/icons"
-		cp "$orchis/color-schemes/OrchisDark.colors" "$DATA_HOME/plasma/desktoptheme/Orchis-dark/colors"
+	install_dir "$orchis/aurorae/Orchis-dark_Nvidia" "$DATA_HOME/aurorae/themes/$DECORATION_THEME" "$ORCHIS_KDE"
+	install_dir "$orchis/Kvantum/Orchis-dark" "$CONFIG_HOME/Kvantum/$KVANTUM_THEME" "$ORCHIS_KDE"
+	install_dir "$orchis/plasma/look-and-feel/com.github.vinceliuice.Orchis-dark" "$DATA_HOME/plasma/look-and-feel/$LOOK_AND_FEEL" "$ORCHIS_KDE"
+	install_dir "$orchis/plasma/desktoptheme/Orchis-dark" "$DATA_HOME/plasma/desktoptheme/$DESKTOP_THEME" "$ORCHIS_KDE"
+	if [[ "$DRY_RUN" != 1 && ! -e "$DATA_HOME/plasma/desktoptheme/$DESKTOP_THEME/icons" ]]; then
+		cp -R "$orchis/plasma/desktoptheme/icons" "$DATA_HOME/plasma/desktoptheme/$DESKTOP_THEME/icons"
+		cp "$orchis/color-schemes/OrchisDark.colors" "$DATA_HOME/plasma/desktoptheme/$DESKTOP_THEME/colors"
 	fi
-	if ! cmp -s "$orchis/color-schemes/OrchisDark.colors" "$DATA_HOME/color-schemes/OrchisDark.colors"; then
+	if ! cmp -s "$orchis/color-schemes/OrchisDark.colors" "$DATA_HOME/color-schemes/$COLOR_SCHEME.colors"; then
 		run mkdir -p "$DATA_HOME/color-schemes"
 		run cp "$orchis/color-schemes/OrchisDark.colors" "$DATA_HOME/color-schemes/"
 	fi
-	install_dir "$magna" "$DATA_HOME/icons/Magna-Dark-Icons" "$MAGNA"
-	install_dir "$sweet" "$DATA_HOME/plasma/look-and-feel/Sweet-Mars" "$SWEET"
+	install_dir "$magna" "$DATA_HOME/icons/$ICON_THEME" "$MAGNA"
+	install_dir "$sweet" "$DATA_HOME/plasma/look-and-feel/$SPLASH_THEME" "$SWEET"
 }
 
 apply_theme() {
@@ -85,28 +94,28 @@ apply_theme() {
 		note_manual "Log in to Plasma, then run: ./setup.sh --only kde-look (the theme needs a running desktop)"
 		return 0
 	fi
-	if [[ "$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage)" == com.github.vinceliuice.Orchis-dark ]]; then
-		info "ok: global theme Orchis-dark"
+	if kread kdeglobals KDE LookAndFeelPackage "$LOOK_AND_FEEL"; then
+		info "ok: global theme $LOOK_AND_FEEL"
 	else
-		run plasma-apply-lookandfeel -a com.github.vinceliuice.Orchis-dark || status=1
+		run plasma-apply-lookandfeel -a "$LOOK_AND_FEEL" || status=1
 	fi
-	kread kdeglobals General ColorScheme OrchisDark || run plasma-apply-colorscheme OrchisDark >/dev/null || status=1
-	kread plasmarc Theme name Orchis-dark || run plasma-apply-desktoptheme Orchis-dark >/dev/null || status=1
+	kread kdeglobals General ColorScheme "$COLOR_SCHEME" || run plasma-apply-colorscheme "$COLOR_SCHEME" >/dev/null || status=1
+	kread plasmarc Theme name "$DESKTOP_THEME" || run plasma-apply-desktoptheme "$DESKTOP_THEME" >/dev/null || status=1
 	kread kcminputrc Mouse cursorTheme Adwaita || run plasma-apply-cursortheme Adwaita >/dev/null || status=1
-	if [[ "$(kreadconfig6 --file kdeglobals --group Icons --key Theme)" == Magna-Dark-Icons ]]; then
-		info "ok: icons Magna-Dark-Icons"
+	if kread kdeglobals Icons Theme "$ICON_THEME"; then
+		info "ok: icons $ICON_THEME"
 	elif [[ -x "$PLASMA_CHANGEICONS" ]]; then
-		run "$PLASMA_CHANGEICONS" Magna-Dark-Icons || status=1
+		run "$PLASMA_CHANGEICONS" "$ICON_THEME" || status=1
 	else
-		kset kdeglobals Icons Theme Magna-Dark-Icons
+		kset kdeglobals Icons Theme "$ICON_THEME"
 	fi
-	if has kvantummanager && ! kread Kvantum/kvantum.kvconfig General theme Orchis-dark; then
-		run kvantummanager --set Orchis-dark || status=1
+	if has kvantummanager && ! kread Kvantum/kvantum.kvconfig General theme "$KVANTUM_THEME"; then
+		run kvantummanager --set "$KVANTUM_THEME" || status=1
 	fi
 	kset kdeglobals KDE widgetStyle kvantum-dark
 	kset kwinrc org.kde.kdecoration2 library org.kde.kwin.aurorae.v2
-	kset kwinrc org.kde.kdecoration2 theme __aurorae__svg__Orchis-dark_Nvidia
-	kset ksplashrc KSplash Theme Sweet-Mars
+	kset kwinrc org.kde.kdecoration2 theme "__aurorae__svg__$DECORATION_THEME"
+	kset ksplashrc KSplash Theme "$SPLASH_THEME"
 	kset ksplashrc KSplash Engine KSplashQML
 	if grep -q "^Image=.*/$WALLPAPER\$" "$CONFIG_HOME/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null; then
 		info "ok: wallpaper $WALLPAPER"
@@ -127,6 +136,7 @@ kset() {
 	unset IFS
 	if [[ "$(kreadconfig6 --file "$file" "${args[@]}" --key "$key")" == "$value" ]]; then return 0; fi
 	run kwriteconfig6 --file "$file" "${args[@]}" --key "$key" "$value"
+	: > "$RUN_DIR/kde-changed"
 }
 
 kde_settings() {
@@ -147,33 +157,70 @@ kde_settings() {
 }
 
 kde_shortcuts() {
-	local tab=$'\t'
-	# The packaged CopyQ launcher only shows the window; this one toggles it.
-	put_file "${XDG_DATA_HOME:-$HOME/.local/share}/applications/copyq.desktop" <<'DESKTOP'
+	local tab=$'\t' copyq
+	if copyq="$(copyq_command)"; then
+		# The packaged CopyQ launcher only shows the window; this one toggles it.
+		put_file "$DATA_HOME/applications/copyq.desktop" <<DESKTOP
 [Desktop Entry]
-Exec=copyq toggle
+Exec=$copyq toggle
 Name=copyq toggle
 NoDisplay=true
 StartupNotify=false
 Type=Application
 X-KDE-GlobalAccel-CommandShortcut=true
 DESKTOP
-	kset kglobalshortcutsrc services/copyq.desktop _launch Meta+V
-	kset kglobalshortcutsrc plasmashell show-on-mouse-pos "none,Meta+V,Show Clipboard Items at Mouse Position"
-	kset kglobalshortcutsrc plasmashell clipboard_action "none,Meta+Ctrl+X,Automatic Action Popup Menu"
-	kset kglobalshortcutsrc plasmashell repeat_action "none,Meta+Ctrl+R,Manually Invoke Action on Current Clipboard"
-	kset kglobalshortcutsrc plasmashell "next activity" "Meta+A,none,Walk through activities"
-	kset kglobalshortcutsrc plasmashell "previous activity" "Meta+Shift+A,none,Walk through activities (Reverse)"
-	kset kglobalshortcutsrc plasmashell "show dashboard" "none,Ctrl+F12,Show Desktop"
-	kset kglobalshortcutsrc services/org.kde.spectacle.desktop RectangularRegionScreenShot Print
-	kset kglobalshortcutsrc services/org.kde.spectacle.desktop FullScreenScreenShot none
-	kset kglobalshortcutsrc services/org.kde.spectacle.desktop _launch none
-	kset kglobalshortcutsrc services/org.kde.krunner.desktop _launch Alt+F2
-	kset kglobalshortcutsrc services/org.kde.krunner.desktop RunClipboard none
-	kset kglobalshortcutsrc ksmserver "Shut Down" "Ctrl+Alt+End,none,Shut Down"
-	kset kglobalshortcutsrc ksmserver "Halt Without Confirmation" "Ctrl+Alt+Shift+End,none,Shut Down Without Confirmation"
-	kset kglobalshortcutsrc kwin "Walk Through Windows of Current Application" "Alt+',Alt+\`${tab}Meta+\`,Walk Through Windows of Current Application"
-	kset kglobalshortcutsrc kwin "Walk Through Windows of Current Application (Reverse)" "Alt+\",Alt+~${tab}Meta+~,Walk Through Windows of Current Application (Reverse)"
+		kshortcut copyq.desktop _launch Meta+V 268435542
+		kshortcut plasmashell show-on-mouse-pos "none,Meta+V,Show Clipboard Items at Mouse Position"
+	else
+		info "CopyQ is not installed, so Meta+V stays with Klipper"
+	fi
+	# The numbers are Qt key codes: Shift 0x02000000, Ctrl 0x04000000, Alt 0x08000000 and Meta 0x10000000, plus the key.
+	kshortcut plasmashell clipboard_action "none,Meta+Ctrl+X,Automatic Action Popup Menu"
+	kshortcut plasmashell repeat_action "none,Meta+Ctrl+R,Manually Invoke Action on Current Clipboard"
+	kshortcut plasmashell "next activity" "Meta+A,none,Walk through activities" 268435521
+	kshortcut plasmashell "previous activity" "Meta+Shift+A,none,Walk through activities (Reverse)" 301989953
+	kshortcut plasmashell "show dashboard" "none,Ctrl+F12,Show Desktop"
+	kshortcut org.kde.spectacle.desktop RectangularRegionScreenShot Print 16777225
+	kshortcut org.kde.spectacle.desktop FullScreenScreenShot none
+	kshortcut org.kde.spectacle.desktop _launch none
+	kshortcut org.kde.krunner.desktop _launch Alt+F2 150994993
+	kshortcut org.kde.krunner.desktop RunClipboard none
+	kshortcut ksmserver "Shut Down" "Ctrl+Alt+End,none,Shut Down" 218103825
+	kshortcut ksmserver "Halt Without Confirmation" "Ctrl+Alt+Shift+End,none,Shut Down Without Confirmation" 251658257
+	kshortcut kwin "Walk Through Windows of Current Application" "Alt+',Alt+\`${tab}Meta+\`,Walk Through Windows of Current Application" 134217767
+	kshortcut kwin "Walk Through Windows of Current Application (Reverse)" "Alt+\",Alt+~${tab}Meta+~,Walk Through Windows of Current Application (Reverse)" 134217762
+}
+
+# openSUSE has CopyQ only as a Flatpak, which puts no copyq command on PATH.
+copyq_command() {
+	if has copyq; then
+		echo copyq
+	elif has flatpak && flatpak info com.github.hluk.copyq >/dev/null 2>&1; then
+		echo "flatpak run com.github.hluk.copyq"
+	else
+		return 1
+	fi
+}
+
+# kshortcut <component> <action> <file value> [Qt key codes...]: the running shortcut service never re-reads the file, so it also gets the keys over D-Bus.
+kshortcut() {
+	local component="$1" action="$2" value="$3" group="$1" args=(--group "$1") current codes
+	shift 3
+	if [[ "$component" == *.desktop ]]; then group="services/$component"; args=(--group services --group "$component"); fi
+	current="$(kreadconfig6 --file kglobalshortcutsrc "${args[@]}" --key "$action")"
+	# Only the first field is the shortcut in use; the service rewrites the default and the description.
+	[[ "${current%%,*}" == "${value%%,*}" ]] && return 0
+	kset kglobalshortcutsrc "$group" "$action" "$value"
+	shortcut_service_running || return 0
+	codes="$(IFS=,; echo "$*")"
+	run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.setForeignShortcut \
+		"array:string:$component,$action,dotfiles,$action" "array:int32:$codes" >/dev/null \
+		|| warn "the running shortcut service did not take $component/$action; it applies at the next login"
+}
+
+shortcut_service_running() {
+	has dbus-send || return 1
+	dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.kde.kglobalaccel 2>/dev/null | grep -q 'boolean true'
 }
 
 konsole_profile() {
@@ -181,6 +228,10 @@ konsole_profile() {
 	link_file "$REPO_DIR/f/Sodre.profile" "$dir/Sodre.profile"
 	sed "s|__HOME__|$HOME|g" "$REPO_DIR/f/konsole_themes/MonaLisa.colorscheme" | put_file "$dir/MonaLisa.colorscheme"
 	kset konsolerc "Desktop Entry" DefaultProfile Sodre.profile
+	# An open Konsole window can save its own menu bar state when it closes.
+	if ! kread konsolerc MainWindow MenuBar Disabled && pgrep -x konsole >/dev/null 2>&1; then
+		note_manual "Konsole is open: if its menu bar comes back, press Ctrl+Shift+M or run ./setup.sh --only kde-look after closing every Konsole window"
+	fi
 	kset konsolerc MainWindow MenuBar Disabled
 	kset konsolerc MainWindow RemoveWindowTitleBarAndFrame true
 }
@@ -193,5 +244,7 @@ step_kde_panel() {
 		return 0
 	fi
 	if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] run setup/kde/panel.js in plasmashell"; return 0; fi
-	qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat "$REPO_DIR/setup/kde/panel.js")"
+	local battery=false
+	ls /sys/class/power_supply/BAT* >/dev/null 2>&1 && battery=true
+	qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "var HAS_BATTERY = $battery; $(cat "$REPO_DIR/setup/kde/panel.js")"
 }

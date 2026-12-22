@@ -19,7 +19,7 @@ stub() {
 	chmod +x "$STUBS/$1"
 }
 # Stub calls that only read: the D-Bus probes and the sudo password check.
-writes() { grep -vE '^(qdbus6 org[.]kde|sudo -)' "$CALLS" 2>/dev/null; }
+writes() { grep -vE '^(qdbus6 org[.]kde|sudo -|dbus-send .*NameHasOwner)' "$CALLS" 2>/dev/null; }
 stub sudo 'while [ "${1#-}" != "$1" ]; do shift; done; [ $# -gt 0 ] && exec "$@"; exit 0'
 stub plasma-apply-lookandfeel 'kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage com.github.vinceliuice.Orchis-dark'
 stub plasma-apply-colorscheme 'kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$1"'
@@ -30,6 +30,9 @@ stub plasma-changeicons 'kwriteconfig6 --file kdeglobals --group Icons --key The
 stub kvantummanager 'mkdir -p "$XDG_CONFIG_HOME/Kvantum"; kwriteconfig6 --file Kvantum/kvantum.kvconfig --group General --key theme "$2"'
 stub qdbus6 'exit 1'
 stub plasmashell
+stub copyq
+# Plasma's shortcut service is running, so shortcuts also go to it over D-Bus.
+stub dbus-send 'case "$*" in *NameHasOwner*) echo "   boolean true" ;; esac'
 
 run_setup() {
 	env -i PATH="$STUBS:/usr/bin:/bin" HOME="$WORK/home" USER="$USER" TERM=dumb \
@@ -52,13 +55,23 @@ run1=$?
 check "first run has no failed step" '[[ $run1 == 0 ]] || { tail -n 30 "$WORK/run1.log"; false; }'
 C="$WORK/home/.config"; D="$WORK/home/.local/share"
 read_kde() { XDG_CONFIG_HOME="$C" kreadconfig6 --file "$1" --group "$2" --key "$3"; }
-check "window decoration installed" '[[ -f "$D/aurorae/themes/Orchis-dark_Nvidia/metadata.desktop" || -d "$D/aurorae/themes/Orchis-dark_Nvidia" ]]'
+check "window decoration installed" '[[ -f "$D/aurorae/themes/Orchis-dark_Nvidia/metadata.desktop" ]]'
 check "Kvantum theme installed" '[[ -f "$C/Kvantum/Orchis-dark/Orchis-dark.kvconfig" ]]'
 check "icons installed" '[[ -f "$D/icons/Magna-Dark-Icons/index.theme" ]]'
 check "splash installed" '[[ -f "$D/plasma/look-and-feel/Sweet-Mars/metadata.json" ]]'
 check "Plasma style has its colours and icons" '[[ -f "$D/plasma/desktoptheme/Orchis-dark/colors" && -d "$D/plasma/desktoptheme/Orchis-dark/icons" ]]'
 check "global theme, colours and cursor applied" '[[ "$(read_kde kdeglobals KDE LookAndFeelPackage)/$(read_kde kdeglobals General ColorScheme)/$(read_kde kcminputrc Mouse cursorTheme)" == com.github.vinceliuice.Orchis-dark/OrchisDark/Adwaita ]]'
 check "Caps Lock is Escape" '[[ "$(read_kde kxkbrc Layout Options)" == caps:escape ]]'
+check "Brazilian keyboard layout" '[[ "$(read_kde kxkbrc Layout LayoutList)" == br ]]'
+check "task switcher thumbnail grid" '[[ "$(read_kde kwinrc TabBox LayoutName)" == thumbnail_grid ]]'
+check "overview on the top-left corner" '[[ "$(read_kde kwinrc Effect-overview BorderActivate)" == 9 ]]'
+check "window decoration selected" '[[ "$(read_kde kwinrc org.kde.kdecoration2 theme)" == __aurorae__svg__Orchis-dark_Nvidia ]]'
+check "Kvantum widget style" '[[ "$(read_kde kdeglobals KDE widgetStyle)" == kvantum-dark ]]'
+check "Sweet-Mars splash" '[[ "$(read_kde ksplashrc KSplash Theme)" == Sweet-Mars ]]'
+check "lock after 30 seconds" '[[ "$(read_kde kscreenlockerrc Daemon LockGrace)" == 30 ]]'
+check "Spectacle region capture on Print" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group org.kde.spectacle.desktop --key RectangularRegionScreenShot)" == Print ]]'
+check "KRunner on Alt+F2, also in the running shortcut service" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group org.kde.krunner.desktop --key _launch)" == Alt+F2 ]] && grep -qF "setForeignShortcut array:string:org.kde.krunner.desktop,_launch,dotfiles,_launch array:int32:150994993" "$CALLS"'
+check "Klipper gives up Meta+V in the running shortcut service" 'grep -qF "array:string:plasmashell,show-on-mouse-pos,dotfiles,show-on-mouse-pos array:int32:" "$CALLS"'
 check "key repeat 200/40" '[[ "$(read_kde kcminputrc Keyboard RepeatDelay)/$(read_kde kcminputrc Keyboard RepeatRate)" == 200/40 ]]'
 check "CopyQ on Meta+V" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group copyq.desktop --key _launch)" == Meta+V ]]'
 check "CopyQ launcher toggles CopyQ" 'grep -qx "Exec=copyq toggle" "$D/applications/copyq.desktop"'
@@ -74,7 +87,16 @@ check "panel left for after login" 'grep -q "only kde-panel" "$WORK/run1.log"'
 run_setup > "$WORK/run2.log" 2>&1
 run2=$?
 check "second run has no failed step" '[[ $run2 == 0 ]]'
+check "first run asks for a re-login" 'grep -q "Log out and back in" "$WORK/run1.log"'
+check "second run asks for no re-login" '! grep -q "Log out and back in" "$WORK/run2.log"'
 check "second run changes nothing" '! grep -E "^  \+ " "$WORK/run2.log" && [[ -z "$(writes)" ]] || { grep -E "^  \+ " "$WORK/run2.log"; cat "$CALLS"; false; }'
+
+# A shortcut service that rejects the D-Bus call must not stop the step.
+stub dbus-send 'case "$*" in *NameHasOwner*) echo "   boolean true" ;; *) exit 1 ;; esac'
+rm -rf "$WORK/home/.config/kglobalshortcutsrc"
+run_setup > "$WORK/run3.log" 2>&1
+run3=$?
+check "a rejected D-Bus call only warns" '[[ $run3 == 0 ]] && grep -q "did not take" "$WORK/run3.log" && [[ "$(read_kde konsolerc "Desktop Entry" DefaultProfile)" == Sodre.profile ]]'
 
 echo "$FAILS failed"
 [[ $FAILS == 0 ]]

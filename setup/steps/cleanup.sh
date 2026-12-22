@@ -32,13 +32,13 @@ cleanup_match() {
 
 collect_cleanup() {
 	local data="${XDG_DATA_HOME:-$HOME/.local/share}" config="${XDG_CONFIG_HOME:-$HOME/.config}"
-	cleanup_except "$config/Kvantum" kvantum.kvconfig Orchis-dark
-	cleanup_except "$data/aurorae/themes" Orchis-dark_Nvidia
-	cleanup_except "$data/color-schemes" OrchisDark.colors
-	cleanup_except "$data/icons" Magna-Dark-Icons hicolor default
+	cleanup_except "$config/Kvantum" kvantum.kvconfig "$KVANTUM_THEME"
+	cleanup_except "$data/aurorae/themes" "$DECORATION_THEME"
+	cleanup_except "$data/color-schemes" "$COLOR_SCHEME.colors"
+	cleanup_except "$data/icons" "$ICON_THEME" hicolor default
 	cleanup_except "$data/themes"
-	cleanup_except "$data/plasma/desktoptheme" Orchis-dark
-	cleanup_except "$data/plasma/look-and-feel" com.github.vinceliuice.Orchis-dark Sweet-Mars
+	cleanup_except "$data/plasma/desktoptheme" "$DESKTOP_THEME"
+	cleanup_except "$data/plasma/look-and-feel" "$LOOK_AND_FEEL" "$SPLASH_THEME"
 	cleanup_except "$data/konsole" Sodre.profile MonaLisa.colorscheme default.keytab 'bookmarks*'
 	cleanup_match "$data/fonts" 'powerline|nerd font complete|^3270'
 	[[ -d /usr/share/fonts/custom ]] && ! pacman_owns /usr/share/fonts/custom && CLEANUP_ROOT_LIST+="/usr/share/fonts/custom"$'\n'
@@ -61,14 +61,23 @@ samba_removable() {
 	has pacman && pacman -Qqe samba >/dev/null 2>&1 && LC_ALL=C pacman -Qi samba | grep -q '^Required By *: None'
 }
 
+# Prints the gem command whose Ruby has colorls. setup.sh takes asdf's shims off PATH, so its Ruby is checked by path.
+colorls_gem() {
+	local gem
+	for gem in "$(command -v gem)" "${ASDF_DATA_DIR:-$HOME/.asdf}/shims/gem"; do
+		[[ -x "$gem" ]] && "$gem" list -i '^colorls$' >/dev/null 2>&1 && { echo "$gem"; return 0; }
+	done
+	return 1
+}
+
 pacman_owns() { has pacman && pacman -Qo "$1" >/dev/null 2>&1; }
 
 step_cleanup() {
 	collect_cleanup
 	local packages=()
 	if samba_removable; then packages+=(samba); fi
-	local colorls=0
-	has gem && gem list -i '^colorls$' >/dev/null 2>&1 && colorls=1
+	local colorls=0 gem
+	gem="$(colorls_gem)" && colorls=1
 	if [[ -z "$CLEANUP_LIST$CLEANUP_ROOT_LIST" && ${#packages[@]} == 0 && $colorls == 0 ]]; then
 		info "nothing to clean up"
 		return 0
@@ -85,7 +94,7 @@ step_cleanup() {
 	printf '%s' "$CLEANUP_ROOT_LIST" | while IFS= read -r path; do [[ -n "$path" ]] && as_root rm -rf -- "$path"; done
 	if has fc-cache; then fc-cache -f >/dev/null; fi
 	local status=0
-	if [[ $colorls == 1 ]]; then gem uninstall -x colorls || status=1; fi
+	if [[ $colorls == 1 ]]; then "$gem" uninstall -x colorls || status=1; fi
 	if [[ ${#packages[@]} -gt 0 ]]; then as_root pacman -Rns --noconfirm "${packages[@]}" || status=1; fi
 	info "deleted"
 	return $status

@@ -22,7 +22,7 @@ The panel step needs a running Plasma session. After your first login, run:
 ./setup.sh --only kde-panel
 ```
 
-It replaces the default panel once. To build it again, remove the panel, add an empty one, and run the step again.
+The first run removes every panel, on every screen, and builds one bottom panel with the tray icons set as on the original machine. Later runs leave that panel alone. To build it again, remove the panel, add an empty one, and run the step again.
 
 ## Tiling layout (25% / 50% / 25%)
 
