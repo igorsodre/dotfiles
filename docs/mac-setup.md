@@ -7,7 +7,8 @@ the person at the Mac for those permissions.
 ## What setup.sh does
 
 - Homebrew, then everything in `setup/Brewfile` (command-line tools, Ghostty, Rectangle, Raycast, DockDoor,
-  LinearMouse, the FiraCode fonts, Colima and the Docker command).
+  LinearMouse, Chrome, Firefox, the FiraCode fonts, Colima and the Docker command). Slack comes only with
+  `./setup.sh --work`. For https on local dev servers, run `mkcert -install` once; it asks for your password.
 - CopyQ 17 from its GitHub release, checked against a fixed SHA-256, signed locally, with Option+V to open it.
 - LinearMouse with a setting that reverses scrolling for mice only. The trackpad keeps natural scrolling.
 - UnnaturalScrollWheels is removed, because LinearMouse replaces it.

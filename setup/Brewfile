@@ -24,12 +24,17 @@ brew "ranger"
 brew "tealdeer"
 brew "wget"
 brew "xz"
+brew "xh"
 
 # Language tools (rustup comes from rustup.rs, see setup/steps/common.sh)
 brew "mise"
 brew "uv"
 brew "bob"
 brew "tree-sitter-cli"
+brew "cmake"
+# Locally trusted https certificates for dev servers; nss adds them to Firefox too.
+brew "mkcert"
+brew "nss"
 
 # Docker without Docker Desktop
 brew "colima"
@@ -40,6 +45,7 @@ brew "docker-buildx"
 # Apps
 cask "visual-studio-code"
 cask "google-chrome"
+cask "firefox"
 cask "ghostty"
 cask "rectangle"
 cask "raycast"
