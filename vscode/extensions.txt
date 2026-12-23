@@ -10,6 +10,8 @@ gruntfuggly.todo-tree
 alefragnani.numbered-bookmarks
 anweber.vscode-httpyac
 streetsidesoftware.code-spell-checker
+streetsidesoftware.code-spell-checker-portuguese-brazilian
+streetsidesoftware.code-spell-checker-spanish
 vitest.explorer
 anthropic.claude-code
 pkief.material-icon-theme

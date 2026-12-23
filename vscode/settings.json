@@ -130,5 +130,21 @@
 		"html",
 		"javascriptreact",
 		"typescriptreact"
+	],
+	"cSpell.language": "en,pt-BR,es",
+	"cSpell.patterns": [
+		{ "name": "HashComment", "pattern": "/(?<![$\\w{])#(?![#!]).*/g" },
+		{ "name": "SlashComment", "pattern": "/(?<![:\\w])\\/\\/.*/g" },
+		{ "name": "BlockComment", "pattern": "/\\/\\*[\\s\\S]*?\\*\\//g" }
+	],
+	"cSpell.languageSettings": [
+		{
+			"languageId": "shellscript,python,yaml,toml,dockerfile,makefile,ruby,perl,powershell,r,terraform,ini,properties",
+			"includeRegExpList": ["HashComment"]
+		},
+		{
+			"languageId": "typescript,typescriptreact,javascript,javascriptreact,csharp,rust,go,java,kotlin,c,cpp,swift,php,jsonc,scss,less,css",
+			"includeRegExpList": ["SlashComment", "BlockComment"]
+		}
 	]
 }
