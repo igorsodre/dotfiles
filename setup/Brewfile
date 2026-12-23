@@ -37,6 +37,19 @@ brew "cmake"
 brew "mkcert"
 brew "nss"
 
+# Cloud command-line tools
+brew "awscli"
+cask "azure-cli"
+cask "gcloud-cli"
+
+# Screenshots, screen recordings and demo videos, also for coding agents
+brew "playwright-cli"
+brew "ffmpeg"
+brew "imagemagick"
+brew "gifski"
+brew "pngquant"
+brew "vhs"
+
 # Docker without Docker Desktop
 brew "colima"
 brew "docker"
@@ -55,6 +68,7 @@ cask "linearmouse"
 cask "stats"
 cask "monitorcontrol"
 cask "keka"
+cask "kap"
 # Work apps, only with ./setup.sh --work.
 cask "slack" if ENV["HOMEBREW_DOTFILES_WORK"] == "1"
 
