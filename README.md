@@ -63,10 +63,14 @@ root-owned file in VS Code, and `find <text>` to search file names. `update-mirr
 mirrors: on Arch and Manjaro it ranks the pacman mirror list with rate-mirrors, and on EndeavourOS
 `update-mirrors-eos` also ranks its own list. On Ubuntu and distros based on it, such as TUXEDO OS (its Ubuntu-based
 releases) and Linux Mint, it moves the Ubuntu archive entries to the fastest mirror that is no more than 2 days behind
-archive.ubuntu.com. When all those entries use https, it picks an https mirror if one answers. The country comes from
+archive.ubuntu.com. When all those entries use https, it picks an https mirror if one is fast and up to date. The country comes from
 the time zone (`--country XX` overrides it), the security entry and other repositories stay as they are, and
 `update-mirrors --restore` puts back the files from before the first run. Without rate-mirrors it uses a built-in speed
-test. On Fedora and its relatives it turns on dnf's `fastestmirror`. On Debian and openSUSE it prints why nothing needs
+test. On TUXEDO OS this moves the archive entries off TUXEDO's copy of the Ubuntu archive, which on 2026-12-23 was 9.6
+days behind Ubuntu's updates while its security copy was less than a day behind. TUXEDO's tuxedo-base-files package also ships the apt setting
+`APT::Get::Always-Include-Phased-Updates "true"`, so updates Ubuntu still phases in arrive at once.
+TUXEDO Tomte 2.x runs its tuxedo-mirrors module at every boot, which can put `tuxedo-ubuntu-mirrors.sources` back; with
+Tomte 2.x, run `sudo tuxedo-tomte block tuxedo-mirrors` first. Tomte 3.x has no mirror module. On Fedora and its relatives it turns on dnf's `fastestmirror`. On Debian and openSUSE it prints why nothing needs
 to change: their download servers already send each download to a nearby mirror. `LS`, `LL`, `LA`, `LST` and `LAT` list files
 with lsd. Other notes are in `docs/notes.md`.
 
