@@ -60,14 +60,16 @@ fi
 if (( $+commands[ng] )); then
   _ng_completion="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/ng-completion.zsh"
   if [[ ! -s $_ng_completion || $commands[ng] -nt $_ng_completion ]]; then
-    mkdir -p ${_ng_completion:h} && ng completion script >| $_ng_completion.tmp \
-      && mv -f $_ng_completion.tmp $_ng_completion || rm -f $_ng_completion.tmp
+    # A temp file per shell, so shells that start together do not write into one file.
+    mkdir -p ${_ng_completion:h} && _ng_tmp=$(mktemp "$_ng_completion.XXXXXX") \
+      && { ng completion script >| $_ng_tmp && mv -f $_ng_tmp $_ng_completion || rm -f $_ng_tmp }
+    unset _ng_tmp
   fi
-  source $_ng_completion
+  [[ -s $_ng_completion ]] && source $_ng_completion
   unset _ng_completion
 fi
 
-# Aliases from an older .zshrc would break the function definitions when .zshrc is sourced again.
+# Aliases from an older .zshrc would hide these functions, or be expanded inside them, when .zshrc is sourced again.
 unalias update-mirrors update-mirrors-eos update-all-mirrors 2>/dev/null
 source "$DOTFILES/zsh/functions.zsh"
 

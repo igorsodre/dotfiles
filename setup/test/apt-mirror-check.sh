@@ -119,6 +119,47 @@ m.apt_update = lambda mirror=None: False if mirror else real()
 sys.argv = ["apt-mirror.py"]; m.main()
 PYTEST
 check "a failed run puts the files back and keeps no backup or chosen mirror" 'grep -q "did not reach" /tmp/fail && diff -r /tmp/before-fail $D >/dev/null && ! compgen -G "/var/backups/dotfiles-apt-mirror/*" >/dev/null || { cat /tmp/fail; ls -R /var/backups/dotfiles-apt-mirror; false; }'
+mv $D/mint-style.list /tmp/mint-style.list
+python3 - > /tmp/fallback 2>&1 <<PYTEST
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("m", "$A"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+calls = []
+def rank(candidates, codename, arch, protocols):
+    calls.append(protocols)
+    return ["https://stale.example/ubuntu/"] if protocols == ["https"] else ["https://stale.example/ubuntu/", "http://fresh.example/ubuntu/"]
+m.rank = rank
+m.updates_date = lambda mirror, codename: 1e9 - (5 * 86400 if "stale" in mirror else 0)
+sys.argv = ["apt-mirror.py", "--dry-run"]; m.main()
+print("protocols", calls)
+PYTEST
+mv /tmp/mint-style.list $D/mint-style.list
+check "with no fresh https mirror, http mirrors are tested too" 'grep -qF "protocols [['"'https'"'], ['"'https'"', '"'http'"']]" /tmp/fallback && grep -q "no https mirror is fast and up to date" /tmp/fallback && grep -q "> http://fresh.example/ubuntu$" /tmp/fallback || { cat /tmp/fallback; false; }'
+python3 - > /tmp/keys 2>&1 <<PYTEST
+import importlib.util
+spec = importlib.util.spec_from_file_location("m", "$A"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print(m.mirror_key("https://Mirror.Example.br:443/Ubuntu") == m.mirror_key("https://mirror.example.br/Ubuntu/"),
+      m.mirror_key("http://a.example:8080/ubuntu/") != m.mirror_key("http://a.example/ubuntu/"),
+      bool(m.MIRROR_URL.match("http://mirror.vcu.edu/pub/gnu+linux/ubuntu/")))
+PYTEST
+check "rate-mirrors lines match candidates by host case and default port, and a + path is a plain URL" 'grep -qx "True True True" /tmp/keys || { cat /tmp/keys; false; }'
+cp -a $D /tmp/before-stuck
+python3 - > /tmp/stuck 2>&1 <<PYTEST
+import importlib.util, subprocess, sys
+spec = importlib.util.spec_from_file_location("m", "$A"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+m.rank = lambda *a: ["https://ubuntu.letscloud.io/ubuntu/"]
+m.updates_date = lambda *a: 1e9
+m.apt_update = lambda mirror=None: False
+real = m.sudo
+def sudo(*command, **kwargs):
+    if command[0] == "install" and "/var/backups/" in command[3]:
+        raise subprocess.CalledProcessError(1, command)
+    return real(*command, **kwargs)
+m.sudo = sudo
+sys.argv = ["apt-mirror.py"]; m.main()
+PYTEST
+check "a failed put-back names the backup and shows no traceback" 'grep -q "could not put back the old files; they are in /var/backups/dotfiles-apt-mirror/" /tmp/stuck && ! grep -q Traceback /tmp/stuck || { cat /tmp/stuck; false; }'
+python3 $A --restore > /tmp/restore2 2>&1
+check "--restore recovers after a failed put-back" 'diff -r /tmp/before-stuck $D >/dev/null || { cat /tmp/restore2; false; }'
 zone() { ln -sf "/usr/share/zoneinfo/$1" /etc/localtime; python3 -c "import importlib.util; s = importlib.util.spec_from_file_location('m', '$A'); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.country_from_timezone())"; }
 check "the country comes from the zone name, also for a linked zone and an old name" '[[ "$(zone Europe/Bratislava) $(zone Asia/Calcutta) $(zone America/Sao_Paulo)" == "SK IN BR" ]] || { zone Europe/Bratislava; zone Asia/Calcutta; false; }'
 DOTFILES=/r zsh -fc "source /r/zsh/functions.zsh; update-mirrors --country ZZ" > /tmp/zsh-out 2>&1

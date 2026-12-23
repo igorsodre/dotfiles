@@ -214,17 +214,27 @@ kshortcut() {
 	shortcut_service_running || return 0
 	codes="$(IFS=,; echo "$*")"
 	local id="array:string:$component,$action,dotfiles,$action" again="run ./setup.sh --only kde-look again after the next login"
-	# setForeignShortcut ignores a component the service has not loaded yet, such as a new copyq.desktop.
-	if [[ "$component" == *.desktop ]]; then
-		run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.doRegister "$id" >/dev/null || true
+	local method=setForeignShortcut flags=()
+	# setForeignShortcut ignores a component the service has not loaded, such as a new copyq.desktop.
+	# For one, the service needs the app cache rebuilt, a registration, and SetPresent|NoAutoloading (6) so it grabs the keys.
+	if [[ "$component" == *.desktop ]] && ! component_loaded "$component"; then
+		if has kbuildsycoca6; then run kbuildsycoca6 >/dev/null 2>&1 || true; fi
+		# Empty friendly names leave the names the service reads from the .desktop file.
+		run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.doRegister \
+			"array:string:$component,$action,," >/dev/null || true
+		method=setShortcut flags=(uint32:6)
 	fi
-	if ! run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.setForeignShortcut \
-		"$id" "array:int32:$codes" >/dev/null; then
+	if ! run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel "org.kde.KGlobalAccel.$method" \
+		"$id" "array:int32:$codes" ${flags[@]+"${flags[@]}"} >/dev/null; then
 		warn "the running shortcut service did not take $component/$action; $again"
 		return 0
 	fi
 	[[ "$DRY_RUN" == 1 ]] && return 0
 	[[ "$(live_shortcut "$id")" == "$codes" ]] || warn "the running shortcut service did not keep $component/$action; $again"
+}
+
+component_loaded() {
+	dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.getComponent "string:$1" >/dev/null 2>&1
 }
 
 # live_shortcut <actionId argument>: the Qt key codes the running service holds for the action, comma-separated.

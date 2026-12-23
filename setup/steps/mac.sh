@@ -38,7 +38,9 @@ apps_without_cask() {
 import json, os, sys
 try:
     casks = json.load(sys.stdin)["casks"]
-except (ValueError, KeyError):
+except (ValueError, KeyError, TypeError):
+    sys.exit(0)
+if not isinstance(casks, list):
     sys.exit(0)
 apps = []
 for cask in casks:

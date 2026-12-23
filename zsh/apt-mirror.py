@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 SOURCES = ["/etc/apt/sources.list", *sorted(glob.glob("/etc/apt/sources.list.d/*.list")),
@@ -24,7 +25,7 @@ CHOSEN_FILE = f"{BACKUP_ROOT}/chosen"
 ARCHIVE_URI = re.compile(r"^https?://([^/:]+/)*([a-z]{2}\.)?archive\.ubuntu\.com/ubuntu/?$")
 MAX_LAG_SECONDS = 2 * 24 * 3600
 # The mirror list comes over plain http, so a line is used only when it is a plain URL.
-MIRROR_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*/?$")
+MIRROR_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~+-]+)*/?$")
 
 
 def fail(message):
@@ -60,11 +61,14 @@ def zone_name():
 def country_from_timezone():
     zone = zone_name()
     countries, links = {}, {}
-    with open("/usr/share/zoneinfo/zone.tab") as f:
-        for line in f:
-            fields = line.split("\t")
-            if len(fields) >= 3 and not line.startswith("#"):
-                countries[fields[2].strip()] = fields[0]
+    try:
+        with open("/usr/share/zoneinfo/zone.tab") as f:
+            for line in f:
+                fields = line.split("\t")
+                if len(fields) >= 3 and not line.startswith("#"):
+                    countries[fields[2].strip()] = fields[0]
+    except OSError:
+        return None
     try:
         with open("/usr/share/zoneinfo/tzdata.zi") as f:
             for line in f:
@@ -190,10 +194,31 @@ def rank(candidates, codename, arch, protocols):
             input="\n".join(candidates) + "\n", capture_output=True, text=True)
         ranked = [with_slash(line.strip()) for line in result.stdout.splitlines()
                   if line.strip() and not line.startswith("#")]
+        # rate-mirrors lowercases the host and drops a default port, so its lines are matched back to the candidates.
+        by_key = {mirror_key(uri): uri for uri in candidates}
+        ranked = [by_key[mirror_key(uri)] for uri in ranked if mirror_key(uri) in by_key]
         if result.returncode == 0 and ranked:
-            return [uri for uri in ranked if uri in candidates]
+            return ranked
         print("rate-mirrors failed, so the built-in test is used", file=sys.stderr)
     return rank_builtin(candidates, path)
+
+
+def mirror_key(uri):
+    parts = urllib.parse.urlsplit(with_slash(uri))
+    default = {"http": 80, "https": 443}.get(parts.scheme.lower())
+    port = "" if parts.port in (None, default) else f":{parts.port}"
+    return f"{parts.scheme.lower()}://{(parts.hostname or '').lower()}{port}{parts.path}"
+
+
+def freshest(ranked, current, reference, codename):
+    """The first ranked mirror no more than MAX_LAG_SECONDS behind; mirrors near the top differ by noise, so the current one goes first while it ranks in the top three."""
+    keep = [uri for uri in ranked[:3] if uri in current]
+    for mirror in keep + [uri for uri in ranked if uri not in keep]:
+        date = updates_date(mirror, codename)
+        if date is not None and reference - date <= MAX_LAG_SECONDS:
+            return mirror
+        print(f"skipped {mirror}: {'no answer' if date is None else f'{(reference - date) / 86400:.0f} days behind'}")
+    return None
 
 
 def replace_uris(path, old_uris, new_uri):
@@ -289,30 +314,22 @@ def main():
                                      "http://archive.ubuntu.com/ubuntu/"]))
     print(f"testing up to {len(candidates)} mirrors for {country} ({codename}, {arch}); this can take a few minutes")
 
-    reference = updates_date("https://archive.ubuntu.com/ubuntu/", codename)
+    # Python without ca-certificates cannot use https, while apt over http still works.
+    reference = (updates_date("https://archive.ubuntu.com/ubuntu/", codename)
+                 or updates_date("http://archive.ubuntu.com/ubuntu/", codename))
     if reference is None:
         fail("archive.ubuntu.com did not answer, so mirror freshness cannot be checked")
-    # An https entry stays https, unless no https mirror answers.
-    ranked = []
-    if all(uri.startswith("https://") for uri in current):
-        ranked = rank(candidates, codename, arch, ["https"])
-        if not ranked:
-            print("no https mirror answered, so http mirrors are tested too", file=sys.stderr)
-    ranked = ranked or rank(candidates, codename, arch, ["https", "http"])
-    if not ranked:
-        fail("no mirror answered the speed test")
-    # Mirrors near the top differ by noise, so the current one stays while it ranks in the top three.
-    keep = [uri for uri in ranked[:3] if uri in current]
-    ranked = keep + [uri for uri in ranked if uri not in keep]
+    # An https entry stays https, unless no https mirror is fast and up to date.
     chosen = None
-    for mirror in ranked:
-        date = updates_date(mirror, codename)
-        if date is None or reference - date > MAX_LAG_SECONDS:
-            age = "no answer" if date is None else f"{(reference - date) / 86400:.0f} days behind"
-            print(f"skipped {mirror}: {age}")
-            continue
-        chosen = mirror
-        break
+    if all(uri.startswith("https://") for uri in current):
+        chosen = freshest(rank(candidates, codename, arch, ["https"]), current, reference, codename)
+        if chosen is None:
+            print("no https mirror is fast and up to date, so http mirrors are tested too", file=sys.stderr)
+    if chosen is None:
+        ranked = rank(candidates, codename, arch, ["https", "http"])
+        if not ranked:
+            fail("no mirror answered the speed test")
+        chosen = freshest(ranked, current, reference, codename)
     if chosen is None:
         fail("no mirror is fast and up to date")
 
@@ -342,10 +359,13 @@ def main():
             raise RuntimeError(f"apt-get update did not reach {chosen} (or apt was busy)")
         sudo("tee", "-a", CHOSEN_FILE, input=chosen + "\n", text=True, stdout=subprocess.DEVNULL, check=True)
     except (subprocess.CalledProcessError, RuntimeError, KeyboardInterrupt) as error:
-        print(f"{str(error) or 'stopped'}; the old files are put back", file=sys.stderr)
-        sudo("rm", "-f", *(f"{path}.dotfiles-new" for path in changes))
-        if os.path.isdir(backup):
-            restore(backup)
+        print(f"{str(error) or 'stopped'}; putting back the old files", file=sys.stderr)
+        try:
+            sudo("rm", "-f", *(f"{path}.dotfiles-new" for path in changes))
+            if os.path.isdir(backup):
+                restore(backup)
+        except (subprocess.CalledProcessError, KeyboardInterrupt):
+            fail(f"could not put back the old files; they are in {backup}, and update-mirrors --restore puts them back")
         sys.exit(1)
     print("done; update-mirrors --restore puts back the files from before the first run")
 

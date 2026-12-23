@@ -118,7 +118,11 @@ apt_file_enables() {
 apt_key() {
 	local url="$1" target="$2"
 	shift 2
-	if [[ -s "$target" ]]; then info "ok: $target"; return 0; fi
+	if [[ -s "$target" ]]; then
+		# Without gpg (a dry run on a new machine) the installed key cannot be checked.
+		if ! has gpg || key_fingerprints_ok "$target" "$@"; then info "ok: $target"; return 0; fi
+		warn "$target has an unexpected fingerprint, so it is downloaded again"
+	fi
 	download "$url" "$RUN_DIR/key"
 	[[ "$DRY_RUN" == 1 ]] && return 0
 	key_fingerprints_ok "$RUN_DIR/key" "$@" || { warn "the key from $url has an unexpected fingerprint, so it was not installed"; return 1; }
@@ -269,7 +273,13 @@ install_nerd_fonts() {
 apt_rustup() {
 	{ native_installed rustup || has rustup; } && { info "ok: rustup"; return 0; }
 	# Debian 12 and Ubuntu 22.04 have no rustup package.
-	apt-cache show rustup >/dev/null 2>&1 || { install_rustup; return; }
+	if ! apt_has rustup; then
+		install_rustup || return
+		if native_installed rustc || native_installed cargo; then
+			note_manual "rustup is installed next to the distro's Rust; remove that one with: sudo apt-get remove rustc cargo"
+		fi
+		return 0
+	fi
 	as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y rustup
 }
 
@@ -279,10 +289,18 @@ apt_docker() {
 		note_manual "podman-docker is installed, so Docker was not: remove podman-docker (sudo apt-get remove podman-docker) and run ./setup.sh --only packages,services for Docker"
 		return 0
 	fi
-	# Ubuntu names the Compose v2 package docker-compose-v2; Debian calls it docker-compose.
-	local compose=docker-compose
-	apt-cache show docker-compose-v2 >/dev/null 2>&1 && compose=docker-compose-v2
-	install_native docker.io "$compose" docker-buildx
+	# Ubuntu names the Compose v2 package docker-compose-v2; Debian 13 calls it docker-compose. Debian 12 has Compose v1 and no buildx.
+	local packages=(docker.io) name
+	for name in docker-compose-v2 docker-compose; do
+		if apt_has "$name"; then packages+=("$name"); break; fi
+	done
+	if apt_has docker-buildx; then packages+=(docker-buildx); else info "this release has no docker-buildx package"; fi
+	install_native "${packages[@]}"
+}
+
+# apt_has <package>: true when apt can install the package. apt-cache show also succeeds for a name with no candidate.
+apt_has() {
+	apt-cache show --no-all-versions "$1" 2>/dev/null | grep -q '^Package:'
 }
 
 woeusb_hint() {

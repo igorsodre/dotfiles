@@ -19,7 +19,7 @@ stub() {
 	chmod +x "$STUBS/$1"
 }
 # Stub calls that only read: the D-Bus probes and the sudo password check.
-writes() { grep -vE '^(qdbus6 org[.]kde|sudo -|dbus-send .*(NameHasOwner|KGlobalAccel[.]shortcut ))' "$CALLS" 2>/dev/null; }
+writes() { grep -vE '^(qdbus6 org[.]kde|sudo -|dbus-send .*(NameHasOwner|KGlobalAccel[.]shortcut |getComponent))' "$CALLS" 2>/dev/null; }
 stub sudo 'while [ "${1#-}" != "$1" ]; do shift; done; [ $# -gt 0 ] && exec "$@"; exit 0'
 stub plasma-apply-lookandfeel 'kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage com.github.vinceliuice.Orchis-dark'
 stub plasma-apply-colorscheme 'kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$1"'
@@ -30,6 +30,7 @@ stub plasma-changeicons 'kwriteconfig6 --file kdeglobals --group Icons --key The
 stub kvantummanager 'mkdir -p "$XDG_CONFIG_HOME/Kvantum"; kwriteconfig6 --file Kvantum/kvantum.kvconfig --group General --key theme "$2"'
 stub qdbus6 'exit 1'
 stub plasmashell
+stub kbuildsycoca6
 stub copyq
 # Plasma's shortcut service is running, so shortcuts also go to it over D-Bus; it keeps the keys it is given.
 mkdir -p "$WORK/shortcuts"
@@ -39,7 +40,8 @@ echo "dbus-send \$*" >> "$CALLS"
 for a; do case "\$a" in array:string:*) id=\$(printf %s "\$a" | tr -c 'A-Za-z0-9' _) ;; array:int32:*) codes="\${a#array:int32:}" ;; esac; done
 case "\$*" in
 	*NameHasOwner*) echo "   boolean true" ;;
-	*setForeignShortcut*) printf '%s\n' "\$codes" > "$WORK/shortcuts/\$id" ;;
+	*getComponent*copyq.desktop*) exit 1 ;;
+	*setForeignShortcut*|*KGlobalAccel.setShortcut*) printf '%s\n' "\$codes" > "$WORK/shortcuts/\$id" ;;
 	*KGlobalAccel.shortcut*) tr , '\n' < "$WORK/shortcuts/\$id" | sed 's/^/      int32 /' ;;
 esac
 SH
@@ -68,7 +70,8 @@ cp "$CALLS" "$WORK/calls1"
 check "first run has no failed step" '[[ $run1 == 0 ]] || { tail -n 30 "$WORK/run1.log"; false; }'
 C="$WORK/home/.config"; D="$WORK/home/.local/share"
 read_kde() { XDG_CONFIG_HOME="$C" kreadconfig6 --file "$1" --group "$2" --key "$3"; }
-check "first run registers CopyQ's shortcut before setting it" 'grep -n "doRegister array:string:copyq.desktop,_launch" "$WORK/calls1" | head -1 | cut -d: -f1 | { read -r n; [[ -n $n && $n -lt $(grep -n "setForeignShortcut array:string:copyq.desktop,_launch" "$WORK/calls1" | cut -d: -f1) ]]; }'
+check "first run registers CopyQ's new component and sets its key as present" 'grep -n "doRegister array:string:copyq.desktop,_launch,," "$WORK/calls1" | head -1 | cut -d: -f1 | { read -r n; [[ -n $n && $n -lt $(grep -n "KGlobalAccel.setShortcut array:string:copyq.desktop,_launch.* uint32:6" "$WORK/calls1" | cut -d: -f1) ]]; }'
+check "a loaded component is not registered again" '! grep -q "doRegister array:string:org.kde.spectacle" "$WORK/calls1" || { grep doRegister "$WORK/calls1"; false; }'
 check "first run finds every shortcut kept by the service" '! grep -q "did not keep" "$WORK/run1.log" || { grep "did not keep" "$WORK/run1.log"; false; }'
 check "window decoration installed" '[[ -f "$D/aurorae/themes/Orchis-dark_Nvidia/metadata.desktop" ]]'
 check "Kvantum theme installed" '[[ -f "$C/Kvantum/Orchis-dark/Orchis-dark.kvconfig" ]]'
