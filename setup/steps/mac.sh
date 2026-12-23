@@ -18,7 +18,7 @@ step_brewfile() {
 		warn "Homebrew is missing (run the homebrew step)"
 		return 1
 	fi
-	export HOMEBREW_BUNDLE_FILE="$REPO_DIR/setup/Brewfile" DOTFILES_WORK="$WITH_WORK"
+	export HOMEBREW_BUNDLE_FILE="$REPO_DIR/setup/Brewfile" HOMEBREW_DOTFILES_WORK="$WITH_WORK"
 	if brew bundle check --no-upgrade >/dev/null 2>&1; then info "ok: everything in setup/Brewfile"; return 0; fi
 	local foreign
 	foreign="$(apps_without_cask)" || true
@@ -33,7 +33,7 @@ step_brewfile() {
 apps_without_cask() {
 	local casks skip='^$'
 	# The Brewfile lists the work casks only with --work.
-	[[ "${DOTFILES_WORK:-0}" == 1 ]] || skip='ENV\["DOTFILES_WORK"\]'
+	[[ "${HOMEBREW_DOTFILES_WORK:-0}" == 1 ]] || skip='ENV\["HOMEBREW_DOTFILES_WORK"\]'
 	casks="$(grep -v "$skip" "$HOMEBREW_BUNDLE_FILE" | sed -n 's/^cask "\([^"]*\)".*/\1/p')"
 	# shellcheck disable=SC2086 # one argument per cask
 	brew info --json=v2 --cask $casks 2>/dev/null | python3 -I -c '

@@ -1,4 +1,5 @@
-# Homebrew packages for the Mac. setup.sh runs: brew bundle --file setup/Brewfile --no-upgrade
+# Homebrew packages for the Mac, installed by the brewfile step of setup.sh.
+# brew passes on only HOMEBREW_* variables, so --work sets HOMEBREW_DOTFILES_WORK=1.
 
 # Command-line tools
 brew "git"
@@ -32,7 +33,7 @@ brew "uv"
 brew "bob"
 brew "tree-sitter-cli"
 brew "cmake"
-# Locally trusted https certificates for dev servers; nss adds them to Firefox too.
+# Locally trusted https certificates for dev servers; nss lets mkcert add them to Firefox too.
 brew "mkcert"
 brew "nss"
 
@@ -55,7 +56,7 @@ cask "stats"
 cask "monitorcontrol"
 cask "keka"
 # Work apps, only with ./setup.sh --work.
-cask "slack" if ENV["DOTFILES_WORK"] == "1"
+cask "slack" if ENV["HOMEBREW_DOTFILES_WORK"] == "1"
 
 # Fonts
 cask "font-fira-code-nerd-font"
