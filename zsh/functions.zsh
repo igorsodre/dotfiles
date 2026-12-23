@@ -87,6 +87,31 @@ install-ranked-mirrors() {
 	return $status_
 }
 
+# update-mirrors: points this distro's package sources at fast nearby mirrors; Ubuntu-based systems also take --restore, --country XX and --dry-run.
+update-mirrors() {
+	local distro=$(. /etc/os-release 2>/dev/null && print -r -- " $ID $ID_LIKE ")
+	if [[ $distro != *" ubuntu "* ]] && (( $# )); then
+		print -u2 "update-mirrors: options are only for Ubuntu-based systems"
+		return 2
+	fi
+	case $distro in
+		*" manjaro "*) install-ranked-mirrors /etc/pacman.d/mirrorlist manjaro ;;
+		*" arch "*) install-ranked-mirrors /etc/pacman.d/mirrorlist arch --max-delay 43200 ;;
+		*" ubuntu "*) python3 "$DOTFILES/zsh/apt-mirror.py" "$@" ;;
+		*" fedora "*)
+			if grep -qix 'fastestmirror *= *\(true\|1\|yes\)' /etc/dnf/dnf.conf; then
+				print "ok: dnf already uses the fastest mirror"
+			elif dnf --version 2>/dev/null | grep -q dnf5; then
+				sudo dnf config-manager setopt fastestmirror=True
+			else
+				sudo dnf install -y dnf-plugins-core && sudo dnf config-manager --save --setopt=fastestmirror=True
+			fi ;;
+		*" debian "*) print "Debian's deb.debian.org is a CDN (a worldwide server network), so it already serves from nearby" ;;
+		*suse*) print "openSUSE's download server already sends each download to a nearby mirror" ;;
+		*) print -u2 "update-mirrors: no mirror ranking for this system"; return 1 ;;
+	esac
+}
+
 # Updates the system packages and the tools this repo installs.
 doupgrade() {
 	if [[ $OSTYPE == darwin* ]]; then

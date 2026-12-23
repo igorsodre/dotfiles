@@ -59,7 +59,12 @@ When a step fails, paste the summary into a new Claude Code session.
 
 `.zshrc` works on Linux and macOS. Functions are in `zsh/functions.zsh`: `doupgrade`, `docker-clean`, `docker-nuke`,
 `git-hide`, `git-unhide`, `git-hidden`, `clean-build-dirs`, `gateway-ip`, `kvm-nested`, `supercode <file>` to edit a
-root-owned file in VS Code, and `find <text>` to search file names. `LS`, `LL`, `LA`, `LST` and `LAT` list files
+root-owned file in VS Code, and `find <text>` to search file names. `update-mirrors` picks fast nearby package
+mirrors: on Arch it ranks the pacman mirror list with rate-mirrors. On Ubuntu and distros based on it, such as TUXEDO OS
+and Linux Mint, it moves the Ubuntu archive entries to the fastest mirror that is no more than 2 days behind
+archive.ubuntu.com. The country comes from the time zone (`--country XX` overrides it), the security entry and other
+repositories stay as they are, and `update-mirrors --restore` puts back the files from before the first run. Without
+rate-mirrors it uses a built-in speed test. On Fedora and its relatives it turns on dnf's `fastestmirror`. `LS`, `LL`, `LA`, `LST` and `LAT` list files
 with lsd. Other notes are in `docs/notes.md`.
 
 ## Tests
@@ -69,6 +74,7 @@ setup/test/containers.sh            # runs setup.sh in Arch, Ubuntu, Fedora and 
 setup/test/kde-check.sh <cache>     # the KDE steps in a temporary home, with stub Plasma tools
 setup/test/zsh-check.sh             # zsh/functions.zsh and .zshrc
 setup/test/vm-check.sh              # vm-share against libvirt's test driver
+setup/test/apt-mirror-check.sh      # update-mirrors on TUXEDO OS style apt sources in an Ubuntu container (needs Docker)
 setup/test/mac-files-check.sh       # Brewfile, plists, LinearMouse and Ghostty configs, shellcheck
 vscode/test.sh                      # the editor setup
 ```

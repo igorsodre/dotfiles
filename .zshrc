@@ -100,7 +100,6 @@ else
   alias openenvironment='sudoedit /etc/environment'
   alias alert='notify-send --urgency=low -i "$([ $? = 0 ] && echo terminal || echo error)" "$(fc -ln -1 | sed -e '\''s/[;&|][[:space:]]*alert$//'\'')"'
   unalias update-mirrors update-mirrors-eos 2>/dev/null
-  function update-mirrors { install-ranked-mirrors /etc/pacman.d/mirrorlist arch --max-delay 43200 }
   alias eos-mirrors='eos-rankmirrors --sort rate --timeout 15'
   function update-mirrors-eos { install-ranked-mirrors /etc/pacman.d/endeavouros-mirrorlist endeavouros }
   alias update-all-mirrors='update-mirrors && update-mirrors-eos && paru -Syyu'

@@ -228,6 +228,31 @@ yq_sha256() {
 	esac
 }
 
+# rate-mirrors is not packaged for apt; its release is a static binary, and zsh/apt-mirror.py has its own speed test without it.
+install_rate_mirrors() {
+	if has rate-mirrors; then info "ok: rate-mirrors"; return 0; fi
+	local arch version=v0.36.0
+	case "$(machine_arch)" in x64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) warn "no rate-mirrors build for $(uname -m)"; return 1 ;; esac
+	local name="rate-mirrors-$version-$arch-unknown-linux-musl"
+	run mkdir -p "$HOME/.local/bin"
+	download "https://github.com/westandskif/rate-mirrors/releases/download/$version/$name.tar.gz" "$RUN_DIR/rate-mirrors.tar.gz"
+	[[ "$DRY_RUN" == 1 ]] && return 0
+	if [[ "$(sha256_of "$RUN_DIR/rate-mirrors.tar.gz")" != "$(rate_mirrors_sha256 "$arch")" ]]; then
+		warn "the rate-mirrors download has an unexpected checksum"
+		return 1
+	fi
+	tar -xzf "$RUN_DIR/rate-mirrors.tar.gz" -C "$RUN_DIR" "$name/rate_mirrors"
+	install -m 755 "$RUN_DIR/$name/rate_mirrors" "$HOME/.local/bin/rate-mirrors"
+}
+
+# sha256 of each rate-mirrors v0.36.0 archive, from the GitHub release assets.
+rate_mirrors_sha256() {
+	case "$1" in
+		x86_64) echo a5773ac31c0096047ae507b7b9270ca46b6be596dfe95dbc71f80bb471063caa ;;
+		aarch64) echo 7a9a627a6ce04eac6143d3c1268f3f777accd2c5174de3cef53048dbc7718a5a ;;
+	esac
+}
+
 install_nerd_fonts() {
 	local name status=0
 	for name in FiraCode JetBrainsMono Hack; do

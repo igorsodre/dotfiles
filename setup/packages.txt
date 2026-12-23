@@ -10,6 +10,7 @@ base|zsh|zsh|zsh|zsh|zsh
 base|python|python|python3|python3|python3
 base|ssh client|openssh|openssh-client|openssh-clients|openssh-clients
 base|flatpak|flatpak|flatpak|flatpak|flatpak
+base|rate-mirrors|rate-mirrors|fn:install_rate_mirrors|-|-
 dev|gh|github-cli|gh|gh|gh
 dev|git-lfs|git-lfs|git-lfs|git-lfs|git-lfs
 dev|delta|git-delta|git-delta|git-delta|git-delta
