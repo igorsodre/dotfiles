@@ -1,6 +1,6 @@
 # group|what|pacman|apt|dnf|zypper
 # A cell holds package names, "-" (none), aur:<name>, flatpak:<id> or fn:<function in setup/steps/linux.sh>.
-# Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo only with --tuxedo.
+# Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo only with --tuxedo; work only with --work.
 base|git|git|git|git|git
 base|curl|curl|curl|curl|curl
 base|wget|wget|wget|wget|wget
@@ -47,7 +47,7 @@ desktop|firefox|firefox|firefox|firefox|MozillaFirefox
 desktop|firefox developer edition|firefox-developer-edition|firefox-devedition|-|-
 desktop|spotify|aur:spotify|flatpak:com.spotify.Client|flatpak:com.spotify.Client|flatpak:com.spotify.Client
 desktop|discord|discord|flatpak:com.discordapp.Discord|flatpak:com.discordapp.Discord|flatpak:com.discordapp.Discord
-desktop|slack|aur:slack-desktop|flatpak:com.slack.Slack|flatpak:com.slack.Slack|flatpak:com.slack.Slack
+work|slack|aur:slack-desktop|flatpak:com.slack.Slack|flatpak:com.slack.Slack|flatpak:com.slack.Slack
 desktop|qbittorrent|qbittorrent|qbittorrent|qbittorrent|qbittorrent
 desktop|gimp|gimp|gimp|gimp|gimp
 desktop|vlc|vlc|vlc|vlc|vlc

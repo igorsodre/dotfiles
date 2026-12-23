@@ -48,6 +48,8 @@ cask "linearmouse"
 cask "stats"
 cask "monitorcontrol"
 cask "keka"
+# Work apps, only with ./setup.sh --work.
+cask "slack" if ENV["DOTFILES_WORK"] == "1"
 
 # Fonts
 cask "font-fira-code-nerd-font"

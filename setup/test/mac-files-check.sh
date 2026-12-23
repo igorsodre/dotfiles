@@ -10,6 +10,10 @@ skip() { echo "skip $1 ($2 is not installed)"; }
 if command -v ruby >/dev/null; then
 	check "Brewfile is valid Ruby" 'ruby -c "$REPO_DIR/setup/Brewfile" >/dev/null'
 else skip "Brewfile is valid Ruby" ruby; fi
+if command -v ruby >/dev/null; then
+	casks() { DOTFILES_WORK="$1" ruby -e 'def brew(*) end; def tap(*) end; def cask(name, *) puts name end; load ARGV[0]' "$REPO_DIR/setup/Brewfile"; }
+	check "Slack is in the Brewfile only with --work" '! casks 0 | grep -qx slack && casks 1 | grep -qx slack'
+else skip "Slack is in the Brewfile only with --work" ruby; fi
 
 for plist in "$REPO_DIR"/setup/mac/*.plist; do
 	if command -v python3 >/dev/null; then

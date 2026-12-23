@@ -182,6 +182,7 @@ step_packages() {
 	if is_desktop; then groups="$groups desktop"; fi
 	if is_plasma; then groups="$groups kde"; fi
 	if [[ "$WITH_TUXEDO" == 1 ]]; then groups="$groups tuxedo"; note_reboot "the TUXEDO drivers"; fi
+	if [[ "$WITH_WORK" == 1 ]]; then groups="$groups work"; fi
 	info "groups: base $groups"
 	local cells=() cell
 	while IFS= read -r cell; do cells+=("$cell"); done < <(packages_for base)

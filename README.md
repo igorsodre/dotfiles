@@ -35,6 +35,7 @@ When a step fails, paste the summary into a new Claude Code session.
 ./setup.sh --skip kde-look      # run all steps except these
 ./setup.sh --dry-run            # print what would change; the run log is still written
 ./setup.sh --tuxedo             # also install the TUXEDO laptop drivers (Arch)
+./setup.sh --work               # also install the work apps (Slack)
 ./setup.sh cleanup              # remove old themes, fonts and samba from this PC, after asking
 ./setup.sh vm-share <vm>        # share ~/Shared with a libvirt VM (docs/windows-vm.md)
 ```
