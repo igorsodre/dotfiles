@@ -73,6 +73,10 @@ sed -i '/^dev|missing|/d' /home/tester/dotfiles/setup/packages.txt
 if command -v apt-get >/dev/null; then
 	# dpkg -s also succeeds for a removed package.
 	installed_deb() { [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" == "install ok installed" ]]; }
+	# setup.sh runs with pipefail, which a pipe into grep -q can break.
+	if grep -q '^ID=ubuntu' /etc/os-release; then
+		check "Ubuntu gets Compose v2 and buildx" 'installed_deb docker-compose-v2 && installed_deb docker-buildx'
+	fi
 	# Rust from the distro's packages, as on a machine set up before: only apt_rustup may replace it.
 	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rustc cargo >/dev/null 2>&1
 	as_tester ./setup.sh --only packages > /out/rust.log 2>&1

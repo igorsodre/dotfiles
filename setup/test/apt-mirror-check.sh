@@ -157,7 +157,7 @@ def sudo(*command, **kwargs):
 m.sudo = sudo
 sys.argv = ["apt-mirror.py"]; m.main()
 PYTEST
-check "a failed put-back names the backup and shows no traceback" 'grep -q "could not put back the old files; they are in /var/backups/dotfiles-apt-mirror/" /tmp/stuck && ! grep -q Traceback /tmp/stuck || { cat /tmp/stuck; false; }'
+check "a failed put-back names the backup and shows no traceback" 'grep -q "putting back the old files did not finish; they are in /var/backups/dotfiles-apt-mirror/" /tmp/stuck && ! grep -q Traceback /tmp/stuck || { cat /tmp/stuck; false; }'
 python3 $A --restore > /tmp/restore2 2>&1
 check "--restore recovers after a failed put-back" 'diff -r /tmp/before-stuck $D >/dev/null || { cat /tmp/restore2; false; }'
 zone() { ln -sf "/usr/share/zoneinfo/$1" /etc/localtime; python3 -c "import importlib.util; s = importlib.util.spec_from_file_location('m', '$A'); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.country_from_timezone())"; }

@@ -25,7 +25,7 @@ CHOSEN_FILE = f"{BACKUP_ROOT}/chosen"
 ARCHIVE_URI = re.compile(r"^https?://([^/:]+/)*([a-z]{2}\.)?archive\.ubuntu\.com/ubuntu/?$")
 MAX_LAG_SECONDS = 2 * 24 * 3600
 # The mirror list comes over plain http, so a line is used only when it is a plain URL.
-MIRROR_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~+-]+)*/?$")
+MIRROR_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~+-]+)*/?$")
 
 
 def fail(message):
@@ -206,7 +206,10 @@ def rank(candidates, codename, arch, protocols):
 def mirror_key(uri):
     parts = urllib.parse.urlsplit(with_slash(uri))
     default = {"http": 80, "https": 443}.get(parts.scheme.lower())
-    port = "" if parts.port in (None, default) else f":{parts.port}"
+    try:
+        port = "" if parts.port in (None, default) else f":{parts.port}"
+    except ValueError:
+        return uri
     return f"{parts.scheme.lower()}://{(parts.hostname or '').lower()}{port}{parts.path}"
 
 
@@ -365,7 +368,9 @@ def main():
             if os.path.isdir(backup):
                 restore(backup)
         except (subprocess.CalledProcessError, KeyboardInterrupt):
-            fail(f"could not put back the old files; they are in {backup}, and update-mirrors --restore puts them back")
+            if os.path.isdir(backup):
+                fail(f"putting back the old files did not finish; they are in {backup}, and update-mirrors --restore puts them back")
+            fail("stopped while running apt-get update after putting back the old files")
         sys.exit(1)
     print("done; update-mirrors --restore puts back the files from before the first run")
 

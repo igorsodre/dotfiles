@@ -300,7 +300,8 @@ apt_docker() {
 
 # apt_has <package>: true when apt can install the package. apt-cache show also succeeds for a name with no candidate.
 apt_has() {
-	apt-cache show --no-all-versions "$1" 2>/dev/null | grep -q '^Package:'
+	# grep -q would stop reading early, and under pipefail apt-cache's SIGPIPE then fails the pipe.
+	apt-cache show --no-all-versions "$1" 2>/dev/null | grep '^Package:' >/dev/null
 }
 
 woeusb_hint() {

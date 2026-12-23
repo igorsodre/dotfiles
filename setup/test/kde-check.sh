@@ -40,7 +40,9 @@ echo "dbus-send \$*" >> "$CALLS"
 for a; do case "\$a" in array:string:*) id=\$(printf %s "\$a" | tr -c 'A-Za-z0-9' _) ;; array:int32:*) codes="\${a#array:int32:}" ;; esac; done
 case "\$*" in
 	*NameHasOwner*) echo "   boolean true" ;;
-	*getComponent*copyq.desktop*) exit 1 ;;
+	*getComponent*copyq.desktop*) [ -e "$WORK/shortcuts/copyq-registered" ] || exit 1 ;;
+	# dbus-send drops empty array elements, and doRegister ignores an id with fewer than four.
+	*doRegister*copyq.desktop*) [ "\$(printf %s "\$*" | sed 's/.*array:string://; s/ .*//' | tr , '\n' | grep -c .)" = 4 ] && : > "$WORK/shortcuts/copyq-registered" ;;
 	*setForeignShortcut*|*KGlobalAccel.setShortcut*) printf '%s\n' "\$codes" > "$WORK/shortcuts/\$id" ;;
 	*KGlobalAccel.shortcut*) tr , '\n' < "$WORK/shortcuts/\$id" | sed 's/^/      int32 /' ;;
 esac
@@ -70,7 +72,7 @@ cp "$CALLS" "$WORK/calls1"
 check "first run has no failed step" '[[ $run1 == 0 ]] || { tail -n 30 "$WORK/run1.log"; false; }'
 C="$WORK/home/.config"; D="$WORK/home/.local/share"
 read_kde() { XDG_CONFIG_HOME="$C" kreadconfig6 --file "$1" --group "$2" --key "$3"; }
-check "first run registers CopyQ's new component and sets its key as present" 'grep -n "doRegister array:string:copyq.desktop,_launch,," "$WORK/calls1" | head -1 | cut -d: -f1 | { read -r n; [[ -n $n && $n -lt $(grep -n "KGlobalAccel.setShortcut array:string:copyq.desktop,_launch.* uint32:6" "$WORK/calls1" | cut -d: -f1) ]]; }'
+check "first run registers CopyQ's new component and sets its key as present" 'grep -n "doRegister array:string:copyq.desktop,_launch,[^,]\\+,[^,]\\+\$" "$WORK/calls1" | head -1 | cut -d: -f1 | { read -r n; [[ -n $n && $n -lt $(grep -n "KGlobalAccel.setShortcut array:string:copyq.desktop,_launch.* uint32:6" "$WORK/calls1" | cut -d: -f1) ]]; }'
 check "a loaded component is not registered again" '! grep -q "doRegister array:string:org.kde.spectacle" "$WORK/calls1" || { grep doRegister "$WORK/calls1"; false; }'
 check "first run finds every shortcut kept by the service" '! grep -q "did not keep" "$WORK/run1.log" || { grep "did not keep" "$WORK/run1.log"; false; }'
 check "window decoration installed" '[[ -f "$D/aurorae/themes/Orchis-dark_Nvidia/metadata.desktop" ]]'

@@ -219,9 +219,15 @@ kshortcut() {
 	# For one, the service needs the app cache rebuilt, a registration, and SetPresent|NoAutoloading (6) so it grabs the keys.
 	if [[ "$component" == *.desktop ]] && ! component_loaded "$component"; then
 		if has kbuildsycoca6; then run kbuildsycoca6 >/dev/null 2>&1 || true; fi
-		# Empty friendly names leave the names the service reads from the .desktop file.
-		run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.doRegister \
-			"array:string:$component,$action,," >/dev/null || true
+		# The service reads the rebuilt cache a moment later, and doRegister ignores a component it cannot find yet.
+		# dbus-send drops empty array elements, and doRegister needs all four, so the names are not left empty.
+		local tries=0
+		while (( tries++ < 10 )); do
+			run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.doRegister \
+				"array:string:$component,$action,$component,$action" >/dev/null || true
+			[[ "$DRY_RUN" == 1 ]] || component_loaded "$component" && break
+			sleep 0.3
+		done
 		method=setShortcut flags=(uint32:6)
 	fi
 	if ! run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel "org.kde.KGlobalAccel.$method" \
