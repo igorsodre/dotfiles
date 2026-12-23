@@ -4,6 +4,7 @@
 Usage: apt-mirror.py [--country XX] [--dry-run] | --restore
 """
 import argparse
+import concurrent.futures
 import email.utils
 import glob
 import os
@@ -22,6 +23,8 @@ CHOSEN_FILE = f"{BACKUP_ROOT}/chosen"
 # A host with a port is a local cache such as apt-cacher-ng, which stays.
 ARCHIVE_URI = re.compile(r"^https?://([^/:]+/)*([a-z]{2}\.)?archive\.ubuntu\.com/ubuntu/?$")
 MAX_LAG_SECONDS = 2 * 24 * 3600
+# The mirror list comes over plain http, so a line is used only when it is a plain URL.
+MIRROR_URL = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*/?$")
 
 
 def fail(message):
@@ -38,16 +41,43 @@ def os_release():
     return values
 
 
-def country_from_timezone():
+def zone_name():
+    """The configured zone name, such as America/Sao_Paulo."""
+    # One link level only: tzdata links some zones to a neighbour's zone, such as Europe/Bratislava to Europe/Prague.
     try:
-        zone = os.path.realpath("/etc/localtime").split("/zoneinfo/", 1)[1]
-    except IndexError:
+        target = os.readlink("/etc/localtime")
+        if "/zoneinfo/" in target:
+            return target.split("/zoneinfo/", 1)[1]
+    except OSError:
+        pass
+    try:
+        with open("/etc/timezone") as f:
+            return f.read().strip() or None
+    except OSError:
         return None
+
+
+def country_from_timezone():
+    zone = zone_name()
+    countries, links = {}, {}
     with open("/usr/share/zoneinfo/zone.tab") as f:
         for line in f:
             fields = line.split("\t")
-            if len(fields) >= 3 and fields[2].strip() == zone:
-                return fields[0]
+            if len(fields) >= 3 and not line.startswith("#"):
+                countries[fields[2].strip()] = fields[0]
+    try:
+        with open("/usr/share/zoneinfo/tzdata.zi") as f:
+            for line in f:
+                fields = line.split()
+                if len(fields) == 3 and fields[0] == "L":
+                    links[fields[2]] = fields[1]
+    except OSError:
+        pass
+    # Old names such as Asia/Calcutta are links to a zone that zone.tab lists.
+    for _ in range(3):
+        if zone in countries:
+            return countries[zone]
+        zone = links.get(zone)
     return None
 
 
@@ -88,6 +118,7 @@ def entry_uris(path):
             stanza, enabled = [], True
             continue
         key, _, value = line.partition(":")
+        # The same values as apt_file_enables in setup/steps/linux.sh.
         if key.lower() == "enabled" and value.strip().lower() in ("no", "false", "off", "without", "disable", "0"):
             enabled = False
         if key.lower() == "uris":
@@ -106,17 +137,24 @@ def archive_entries(known):
     return found
 
 
-def speed_test(url, seconds=1.0, timeout=8):
-    """Bytes per second over about one second of download, or 0 when the mirror fails or is slow to answer."""
+def first_byte_time(url, timeout=4):
+    """Seconds until the mirror starts answering, or None."""
     try:
         start = time.monotonic()
+        with urllib.request.urlopen(url, timeout=timeout):
+            return time.monotonic() - start
+    except Exception:
+        return None
+
+
+def speed_test(url, seconds=1.0, timeout=4):
+    """Bytes per second over about one second of download, or 0 when the mirror fails or is slow to answer."""
+    try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
             first = time.monotonic()
-            if first - start > timeout:
-                return 0
             loaded = 0
             while time.monotonic() - first < seconds:
-                chunk = response.read(65536)
+                chunk = response.read1(16384)
                 if not chunk:
                     break
                 loaded += len(chunk)
@@ -126,9 +164,12 @@ def speed_test(url, seconds=1.0, timeout=8):
         return 0
 
 
-def rank_builtin(candidates, path, retest=5):
-    """A simpler version of the rate-mirrors method: test each mirror alone, then test the fastest few again."""
-    speeds = {uri: speed_test(uri + path) for uri in candidates}
+def rank_builtin(candidates, path, shortlist=10, retest=5):
+    """A simpler version of the rate-mirrors method: keep the quickest to answer, test each alone, test the best again."""
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
+        answer = dict(zip(candidates, pool.map(lambda uri: first_byte_time(uri + path), candidates)))
+    quick = sorted((uri for uri in candidates if answer[uri] is not None), key=answer.get)[:shortlist]
+    speeds = {uri: speed_test(uri + path) for uri in quick}
     top = [uri for uri in sorted(speeds, key=speeds.get, reverse=True) if speeds[uri] > 0][:retest]
     for uri in top:
         speeds[uri] = max(speeds[uri], speed_test(uri + path))
@@ -137,29 +178,30 @@ def rank_builtin(candidates, path, retest=5):
     return sorted(top, key=speeds.get, reverse=True)
 
 
-def rank(candidates, codename, arch):
+def rank(candidates, codename, arch, protocols):
+    """Mirrors from fastest to slowest; an empty list when none answers."""
     path = f"dists/{codename}/Contents-{arch}.gz"
+    candidates = [uri for uri in candidates if uri.split(":", 1)[0] in protocols]
+    if not candidates:
+        return []
     if shutil.which("rate-mirrors"):
         result = subprocess.run(
-            ["rate-mirrors", "--allow-root", "--protocol", "https", "--protocol", "http", "stdin",
-             "--path-to-test", path],
+            ["rate-mirrors", "--allow-root", *(f"--protocol={p}" for p in protocols), "stdin", "--path-to-test", path],
             input="\n".join(candidates) + "\n", capture_output=True, text=True)
-        ranked = [line.strip() for line in result.stdout.splitlines() if line.strip() and not line.startswith("#")]
+        ranked = [with_slash(line.strip()) for line in result.stdout.splitlines()
+                  if line.strip() and not line.startswith("#")]
         if result.returncode == 0 and ranked:
-            return [with_slash(uri) for uri in ranked]
+            return [uri for uri in ranked if uri in candidates]
         print("rate-mirrors failed, so the built-in test is used", file=sys.stderr)
-    ranked = rank_builtin(candidates, path)
-    if not ranked:
-        fail("no mirror answered the speed test")
-    return ranked
+    return rank_builtin(candidates, path)
 
 
 def replace_uris(path, old_uris, new_uri):
     with open(path) as f:
         lines = f.read().split("\n")
     for number, uri in entry_uris(path):
-        if uri in old_uris:
-            lines[number] = re.sub(rf"(?<=[\s:]){re.escape(uri)}(?=\s|$)", new_uri.rstrip("/"), lines[number])
+        if uri in old_uris and with_slash(uri) != with_slash(new_uri):
+            lines[number] = re.sub(rf"(?<=[\s:]){re.escape(uri)}(?=\s|$)", lambda _: new_uri.rstrip("/"), lines[number])
     return "\n".join(lines)
 
 
@@ -195,9 +237,8 @@ def restore(backup=None):
                 sudo("install", "-m", "644", saved, target, check=True)
                 restored.add(target)
                 print(f"restored {target}")
-    if backup is None:
-        # The originals are back, so the next run starts from them.
-        sudo("rm", "-rf", *backups, CHOSEN_FILE)
+    # The files are back, so these copies are no longer needed; the next run starts from the files as they are.
+    sudo("rm", "-rf", *backups, *([] if backup else [CHOSEN_FILE]))
     return apt_update()
 
 
@@ -234,22 +275,36 @@ def main():
         listed = fetch(f"http://mirrors.ubuntu.com/{country}.txt")
     except Exception as error:
         fail(f"cannot get the Ubuntu mirror list for {country}: {error}")
-    mirrors = [with_slash(line.strip()) for line in listed.splitlines() if line.strip()]
+    mirrors = []
+    for line in filter(None, map(str.strip, listed.splitlines())):
+        if MIRROR_URL.match(line):
+            mirrors.append(with_slash(line))
+        else:
+            print(f"skipped a mirror list line that is not a plain URL: {line!r}", file=sys.stderr)
     entries = archive_entries(set(mirrors) | chosen_before())
     if not entries:
         fail("no apt source uses archive.ubuntu.com or a mirror from the Ubuntu list (Pop!_OS's apt.pop-os.org is already a CDN)")
-    current = sorted({uri for uris in entries.values() for uri in uris})
-    candidates = list(dict.fromkeys([*mirrors, *map(with_slash, current), "http://archive.ubuntu.com/ubuntu/"]))
-    print(f"testing {len(candidates)} mirrors for {country} ({codename}, {arch}); this takes about a minute")
+    current = sorted({with_slash(uri) for uris in entries.values() for uri in uris})
+    candidates = list(dict.fromkeys([*mirrors, *current, "https://archive.ubuntu.com/ubuntu/",
+                                     "http://archive.ubuntu.com/ubuntu/"]))
+    print(f"testing up to {len(candidates)} mirrors for {country} ({codename}, {arch}); this can take a few minutes")
 
-    reference = updates_date("http://archive.ubuntu.com/ubuntu/", codename)
+    reference = updates_date("https://archive.ubuntu.com/ubuntu/", codename)
     if reference is None:
         fail("archive.ubuntu.com did not answer, so mirror freshness cannot be checked")
-    chosen = None
-    ranked = rank(candidates, codename, arch)
+    # An https entry stays https, unless no https mirror answers.
+    ranked = []
+    if all(uri.startswith("https://") for uri in current):
+        ranked = rank(candidates, codename, arch, ["https"])
+        if not ranked:
+            print("no https mirror answered, so http mirrors are tested too", file=sys.stderr)
+    ranked = ranked or rank(candidates, codename, arch, ["https", "http"])
+    if not ranked:
+        fail("no mirror answered the speed test")
     # Mirrors near the top differ by noise, so the current one stays while it ranks in the top three.
-    keep = [uri for uri in ranked[:3] if uri in map(with_slash, current)]
+    keep = [uri for uri in ranked[:3] if uri in current]
     ranked = keep + [uri for uri in ranked if uri not in keep]
+    chosen = None
     for mirror in ranked:
         date = updates_date(mirror, codename)
         if date is None or reference - date > MAX_LAG_SECONDS:
@@ -283,19 +338,16 @@ def main():
             sudo("tee", f"{path}.dotfiles-new", input=text, text=True, stdout=subprocess.DEVNULL, check=True)
             sudo("chmod", "644", f"{path}.dotfiles-new", check=True)
             sudo("mv", f"{path}.dotfiles-new", path, check=True)
+        if not apt_update(chosen):
+            raise RuntimeError(f"apt-get update did not reach {chosen} (or apt was busy)")
         sudo("tee", "-a", CHOSEN_FILE, input=chosen + "\n", text=True, stdout=subprocess.DEVNULL, check=True)
-    except (subprocess.CalledProcessError, KeyboardInterrupt):
-        print("writing the sources stopped, so the old files are put back", file=sys.stderr)
+    except (subprocess.CalledProcessError, RuntimeError, KeyboardInterrupt) as error:
+        print(f"{str(error) or 'stopped'}; the old files are put back", file=sys.stderr)
         sudo("rm", "-f", *(f"{path}.dotfiles-new" for path in changes))
         if os.path.isdir(backup):
             restore(backup)
         sys.exit(1)
-    if apt_update(chosen):
-        print(f"done; the old files are in {backup} (update-mirrors --restore puts back the originals)")
-        return
-    print(f"apt-get update did not reach {chosen} (or apt was busy), so the old files are put back", file=sys.stderr)
-    restore(backup)
-    sys.exit(1)
+    print("done; update-mirrors --restore puts back the files from before the first run")
 
 
 if __name__ == "__main__":

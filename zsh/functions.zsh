@@ -71,7 +71,7 @@ clean-build-dirs() {
 }
 
 # install-ranked-mirrors <mirrorlist> <rate-mirrors arguments...>: installs the ranked list only when it has servers, after a dated backup.
-install-ranked-mirrors() {
+function install-ranked-mirrors {
 	local target=$1 ranked
 	shift
 	(( $+commands[rate-mirrors] )) || { print -u2 "rate-mirrors is not installed"; return 1 }
@@ -88,7 +88,7 @@ install-ranked-mirrors() {
 }
 
 # update-mirrors: points this distro's package sources at fast nearby mirrors; Ubuntu-based systems also take --restore, --country XX and --dry-run.
-update-mirrors() {
+function update-mirrors {
 	local distro=$(. /etc/os-release 2>/dev/null && print -r -- " $ID $ID_LIKE ")
 	if [[ $distro != *" ubuntu "* ]] && (( $# )); then
 		print -u2 "update-mirrors: options are only for Ubuntu-based systems"
@@ -111,6 +111,9 @@ update-mirrors() {
 		*) print -u2 "update-mirrors: no mirror ranking for this system"; return 1 ;;
 	esac
 }
+
+function update-mirrors-eos { install-ranked-mirrors /etc/pacman.d/endeavouros-mirrorlist endeavouros }
+function update-all-mirrors { update-mirrors && update-mirrors-eos && paru -Syyu }
 
 # Updates the system packages and the tools this repo installs.
 doupgrade() {

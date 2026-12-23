@@ -68,4 +68,20 @@ as_tester ./setup.sh --only packages,git > /out/bad.log 2>&1
 bad=$?
 check "a missing package fails only the packages step" '[[ $bad == 2 ]] && grep -q "FAILED packages" /out/bad.log && grep -q "ok     git" /out/bad.log'
 check "the summary names the missing package" 'sed -n "/summary ===/,\$p" /out/bad.log | grep -q dotfiles-no-such-package'
+sed -i '/^dev|missing|/d' /home/tester/dotfiles/setup/packages.txt
+
+if command -v apt-get >/dev/null; then
+	# dpkg -s also succeeds for a removed package.
+	installed_deb() { [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" == "install ok installed" ]]; }
+	# Rust from the distro's packages, as on a machine set up before: only apt_rustup may replace it.
+	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rustc cargo >/dev/null 2>&1
+	as_tester ./setup.sh --only packages > /out/rust.log 2>&1
+	rust=$?
+	check "apt_rustup replaces the distro's rustc and cargo" '[[ $rust == 0 ]] && installed_deb rustup && ! installed_deb rustc && ! installed_deb cargo || { grep -iE "rust|FAILED" /out/rust.log | head; false; }'
+	# podman-docker conflicts with docker.io, so setup keeps Podman and says so.
+	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq podman-docker >/dev/null 2>&1
+	as_tester ./setup.sh --only packages,services > /out/podman.log 2>&1
+	podman=$?
+	check "podman-docker skips Docker with a note" '[[ $podman == 0 ]] && installed_deb podman-docker && grep -q "podman-docker is installed" /out/podman.log || { grep -iE "docker|FAILED" /out/podman.log | head; false; }'
+fi
 grep -A20 'summary ===' /out/run1.log | sed 's/^/  /'

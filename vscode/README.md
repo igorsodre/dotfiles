@@ -37,8 +37,8 @@ macOS checks are in the QA list.
 2. Close VS Code and run `./install.sh` as your own user. Do not run it with `sudo`: it stops,
    because as root it would set up root's home. It runs `sudo` itself where it needs root, and
    sudo asks for your password.
-   - It installs the missing tools: git, python3, a C compiler, node, npm, curl, unzip, fd,
-     ripgrep, tree-sitter-cli, bob and a browser. It finds the package manager from
+   - It installs the missing tools: git, python3, a C compiler, node, npm, curl, unzip, xz (on
+     Linux, to unpack the FiraCode Nerd Font), fd, ripgrep, tree-sitter-cli, bob and a browser. It finds the package manager from
      `/etc/os-release`: pacman (Arch), apt (Debian, Ubuntu, Mint), dnf (Fedora, RHEL), zypper
      (openSUSE) or apk (Alpine). When the manager rejects the whole list, it tries the packages one
      by one. On Rocky and AlmaLinux, fd, ripgrep, tree-sitter-cli and chromium come from EPEL:

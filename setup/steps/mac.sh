@@ -36,8 +36,12 @@ apps_without_cask() {
 	# shellcheck disable=SC2086 # one argument per cask
 	brew info --json=v2 --cask $casks 2>/dev/null | python3 -I -c '
 import json, os, sys
+try:
+    casks = json.load(sys.stdin)["casks"]
+except (ValueError, KeyError):
+    sys.exit(0)
 apps = []
-for cask in json.load(sys.stdin)["casks"]:
+for cask in casks:
     if cask.get("installed"):
         continue
     for artifact in cask.get("artifacts", []):
@@ -76,8 +80,7 @@ install_copyq() {
 	if [[ "$(uname -m)" == arm64 ]]; then suffix=13-m1; sha="$COPYQ_SHA256_ARM64"; else suffix=13; sha="$COPYQ_SHA256_X64"; fi
 	[[ "$DRY_RUN" == 1 ]] && { info "[dry-run] install CopyQ $COPYQ_VERSION from its GitHub release"; return 0; }
 	local dmg="$RUN_DIR/copyq.dmg" mount
-	download "https://github.com/hluk/CopyQ/releases/download/v$COPYQ_VERSION/CopyQ-$COPYQ_VERSION-macos-$suffix.dmg" "$dmg" || return 1
-	[[ "$(sha256_of "$dmg")" == "$sha" ]] || { warn "the CopyQ download has an unexpected checksum"; return 1; }
+	download_checked "https://github.com/hluk/CopyQ/releases/download/v$COPYQ_VERSION/CopyQ-$COPYQ_VERSION-macos-$suffix.dmg" "$dmg" "$sha" || return 1
 	mount="$(hdiutil attach -nobrowse -readonly -noautoopen "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')"
 	[[ -d "$mount/CopyQ.app" ]] || { warn "CopyQ.app was not in the disk image"; return 1; }
 	osascript -e 'quit app "CopyQ"' >/dev/null 2>&1 || true

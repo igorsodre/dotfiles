@@ -46,7 +46,7 @@ rust_tools() {
 
 python_tools() {
 	has uv || install_uv || return 1
-	if ! (cd "$RUN_DIR" && uv python find --managed-python) >/dev/null 2>&1; then run uv python install; fi
+	if ! (cd "$RUN_DIR" && uv python find --managed-python --system) >/dev/null 2>&1; then run uv python install; fi
 	if uv tool list 2>/dev/null | grep -q '^ruff '; then info "ok: ruff"; else run uv tool install ruff; fi
 }
 
@@ -129,7 +129,7 @@ outside_asdf() {
 replaced_outside_asdf() {
 	case "$1" in
 		node | pnpm | dotnet | go | java) has mise && (cd "$RUN_DIR" && MISE_OVERRIDE_TOOL_VERSIONS_FILENAMES=none mise which "$1") >/dev/null 2>&1 ;;
-		python3) has uv && (cd "$RUN_DIR" && uv python find --managed-python) >/dev/null 2>&1 ;;
+		python3) has uv && (cd "$RUN_DIR" && uv python find --managed-python --system) >/dev/null 2>&1 ;;
 		*) outside_asdf "$1" ;;
 	esac
 }

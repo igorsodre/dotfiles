@@ -30,7 +30,7 @@ SH
 chmod +x "$STUBS"/*
 export CALLS="$WORK/calls"
 
-zrun() { (cd "$WORK/tree" && env HOME="$WORK/home" PATH="$STUBS:/usr/bin:/bin" CALLS="$CALLS" zsh -f -c "source '$REPO_DIR/zsh/functions.zsh'; $1"); }
+zrun() { (cd "$WORK/tree" && env HOME="$WORK/home" PATH="$STUBS:/usr/bin:/bin" CALLS="$CALLS" RM_OUT="${RM_OUT:-}" DOTFILES="$REPO_DIR" zsh -f -c "source '$REPO_DIR/zsh/functions.zsh'; $1"); }
 
 mkdir -p "$WORK/tree/app/node_modules/dep/node_modules" "$WORK/tree/app/dist" "$WORK/tree/src" "$WORK/tree/keep" "$WORK/tree/node_modules/lib/dist" "$WORK/tree/.venv/lib/pkg/dist"
 touch "$WORK/tree/src/MyFile.ts" "$WORK/tree/keep/other.txt"
@@ -54,6 +54,18 @@ check "docker-nuke removes containers and volumes" 'zrun "docker-nuke" <<< nuke 
 check "supercode edits through sudo -e with VS Code" 'zrun "supercode /etc/hosts" && grep -qx "sudo -e -- /etc/hosts editor=$STUBS/code --wait" "$CALLS"'
 check "supercode replaces an old supercode alias" 'zrun "alias supercode=x; source $REPO_DIR/zsh/functions.zsh; whence -w supercode" | grep -q "supercode: function"'
 check "supercode without a file prints the usage" '! zrun supercode 2>/dev/null'
+
+printf '#!/bin/sh\nprintf "%%b" "$RM_OUT"\n' > "$STUBS/rate-mirrors" && chmod +x "$STUBS/rate-mirrors"
+printf 'Server = old\n' > "$WORK/mirrorlist"
+: > "$CALLS"
+check "install-ranked-mirrors changes nothing when rate-mirrors finds no servers" '! RM_OUT="# no mirrors\n" zrun "install-ranked-mirrors $WORK/mirrorlist arch" 2>/dev/null && ! grep -q sudo "$CALLS"'
+check "install-ranked-mirrors backs up the list and installs the ranked one" 'RM_OUT="Server = new\n" zrun "install-ranked-mirrors $WORK/mirrorlist arch" && grep -q "^sudo cp $WORK/mirrorlist $WORK/mirrorlist.[0-9-]*.bak" "$CALLS" && grep -q "^sudo install -m 644 .* $WORK/mirrorlist" "$CALLS"'
+if grep -qE '^(ID|ID_LIKE)=.*ubuntu' /etc/os-release; then
+	echo "skip update-mirrors refuses options off Ubuntu (this system is Ubuntu-based)"
+else
+	check "update-mirrors refuses options off Ubuntu" 'zrun "update-mirrors --dry-run" 2>/dev/null; [[ $? == 2 ]]'
+fi
+check "functions.zsh loads with old update-mirrors aliases defined" '[[ "$(zrun "alias update-mirrors=x install-ranked-mirrors=y update-mirrors-eos=z; source $REPO_DIR/zsh/functions.zsh 2>&1; (( \$+functions[doupgrade] && \$+functions[update-mirrors] )) && print loaded")" == loaded ]]'
 
 git -C "$WORK/tree" init -q && git -C "$WORK/tree" add keep/other.txt && git -C "$WORK/tree" -c user.name=t -c user.email=t@t commit -qm init
 check "git-hide hides a tracked file" 'zrun "git-hide keep/other.txt" && echo x >> "$WORK/tree/keep/other.txt" && [[ -z "$(git -C "$WORK/tree" status --porcelain keep)" && "$(zrun git-hidden)" == keep/other.txt ]]'

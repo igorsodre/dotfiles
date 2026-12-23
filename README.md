@@ -60,11 +60,14 @@ When a step fails, paste the summary into a new Claude Code session.
 `.zshrc` works on Linux and macOS. Functions are in `zsh/functions.zsh`: `doupgrade`, `docker-clean`, `docker-nuke`,
 `git-hide`, `git-unhide`, `git-hidden`, `clean-build-dirs`, `gateway-ip`, `kvm-nested`, `supercode <file>` to edit a
 root-owned file in VS Code, and `find <text>` to search file names. `update-mirrors` picks fast nearby package
-mirrors: on Arch it ranks the pacman mirror list with rate-mirrors. On Ubuntu and distros based on it, such as TUXEDO OS
-and Linux Mint, it moves the Ubuntu archive entries to the fastest mirror that is no more than 2 days behind
-archive.ubuntu.com. The country comes from the time zone (`--country XX` overrides it), the security entry and other
-repositories stay as they are, and `update-mirrors --restore` puts back the files from before the first run. Without
-rate-mirrors it uses a built-in speed test. On Fedora and its relatives it turns on dnf's `fastestmirror`. `LS`, `LL`, `LA`, `LST` and `LAT` list files
+mirrors: on Arch and Manjaro it ranks the pacman mirror list with rate-mirrors, and on EndeavourOS
+`update-mirrors-eos` also ranks its own list. On Ubuntu and distros based on it, such as TUXEDO OS (its Ubuntu-based
+releases) and Linux Mint, it moves the Ubuntu archive entries to the fastest mirror that is no more than 2 days behind
+archive.ubuntu.com. When all those entries use https, it picks an https mirror if one answers. The country comes from
+the time zone (`--country XX` overrides it), the security entry and other repositories stay as they are, and
+`update-mirrors --restore` puts back the files from before the first run. Without rate-mirrors it uses a built-in speed
+test. On Fedora and its relatives it turns on dnf's `fastestmirror`. On Debian and openSUSE it prints why nothing needs
+to change: their download servers already send each download to a nearby mirror. `LS`, `LL`, `LA`, `LST` and `LAT` list files
 with lsd. Other notes are in `docs/notes.md`.
 
 ## Tests

@@ -50,7 +50,7 @@ apt_repositories() {
 	if ! compgen -G '/var/lib/apt/lists/*_Packages' >/dev/null; then as_root apt-get update; fi
 	install_native curl ca-certificates gpg
 	[[ -d /etc/apt/keyrings ]] || as_root install -d -m 0755 /etc/apt/keyrings
-	apt_key https://packages.microsoft.com/keys/microsoft.asc /etc/apt/keyrings/microsoft.asc
+	apt_key https://packages.microsoft.com/keys/microsoft.asc /etc/apt/keyrings/microsoft.asc BC528686B50D79E339D3721CEB3E94ADBE1229CF
 	apt_source vscode https://packages.microsoft.com/repos/code <<'SRC'
 Types: deb
 URIs: https://packages.microsoft.com/repos/code
@@ -59,7 +59,8 @@ Components: main
 Architectures: amd64 arm64 armhf
 Signed-By: /etc/apt/keyrings/microsoft.asc
 SRC
-	apt_key https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg /etc/apt/keyrings/brave-browser.gpg
+	apt_key https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg /etc/apt/keyrings/brave-browser.gpg \
+		DBF1A116C220B8C7164F98230686B78420038257 47D32A74E9A9E013A4B4926C68D513D36A73CD96 B2A3DCA350E67256740DF904DE4EC67BE4B0DCA0
 	apt_source brave-browser https://brave-browser-apt-release.s3.brave.com <<'SRC'
 Types: deb
 URIs: https://brave-browser-apt-release.s3.brave.com/
@@ -67,8 +68,7 @@ Suites: stable
 Components: main
 Signed-By: /etc/apt/keyrings/brave-browser.gpg
 SRC
-	apt_key https://packages.mozilla.org/apt/repo-signing-key.gpg /etc/apt/keyrings/packages.mozilla.org.asc
-	mozilla_key_check /etc/apt/keyrings/packages.mozilla.org.asc
+	apt_key https://packages.mozilla.org/apt/repo-signing-key.gpg /etc/apt/keyrings/packages.mozilla.org.asc 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3
 	apt_source mozilla https://packages.mozilla.org/apt <<'SRC'
 Types: deb
 URIs: https://packages.mozilla.org/apt
@@ -98,7 +98,7 @@ apt_source() {
 	if [[ -e "$target" ]]; then as_root rm -f "$target"; fi
 }
 
-# apt_file_enables <file> <regex>: true when an entry not marked Enabled: no (or false, off, 0) has a line matching regex.
+# apt_file_enables <file> <regex>: true when an entry not marked Enabled: no (or false, off, 0; zsh/apt-mirror.py uses the same values) has a line matching regex.
 # deb822 entries are separated by blank lines, and a one-line .list file is one entry per line.
 apt_file_enables() {
 	RE="$2" awk 'BEGIN { RS = "" }
@@ -113,21 +113,27 @@ apt_file_enables() {
 		END { exit !found }' "$1"
 }
 
+# apt_key <url> <target> <fingerprint...>: installs the key file only when each primary key in it is one of the fingerprints.
+# The fingerprints are the vendors' published ones; Brave's are the keys in its brave-core.asc.
 apt_key() {
 	local url="$1" target="$2"
+	shift 2
 	if [[ -s "$target" ]]; then info "ok: $target"; return 0; fi
 	download "$url" "$RUN_DIR/key"
+	[[ "$DRY_RUN" == 1 ]] && return 0
+	key_fingerprints_ok "$RUN_DIR/key" "$@" || { warn "the key from $url has an unexpected fingerprint, so it was not installed"; return 1; }
 	as_root install -m 644 "$RUN_DIR/key" "$target"
 }
 
-mozilla_key_check() {
-	has gpg || { info "gpg is missing, so the Mozilla key fingerprint was not checked"; return 0; }
-	[[ "$DRY_RUN" == 1 ]] && return 0
+key_fingerprints_ok() {
+	local file="$1" fpr found=0
+	shift
 	[[ -d "$RUN_DIR/gnupg" ]] || mkdir -m 700 "$RUN_DIR/gnupg"
-	GNUPGHOME="$RUN_DIR/gnupg" gpg --batch --show-keys --with-colons "$1" 2>/dev/null | grep -q '^fpr:*35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3:' && return 0
-	warn "the Mozilla signing key at $1 has an unexpected fingerprint; removing it"
-	as_root rm -f "$1"
-	return 1
+	for fpr in $(GNUPGHOME="$RUN_DIR/gnupg" gpg --batch --show-keys --with-colons "$file" 2>/dev/null | awk -F: '$1 == "pub" { p = 1; next } $1 == "fpr" && p { print $10; p = 0 }'); do
+		[[ " $* " == *" $fpr "* ]] || return 1
+		found=1
+	done
+	[[ $found == 1 ]]
 }
 
 rpm_repositories() {
@@ -213,11 +219,10 @@ install_yq() {
 	if yq --version 2>/dev/null | grep -q mikefarah; then info "ok: yq"; return 0; fi
 	local arch
 	case "$(machine_arch)" in x64) arch=amd64 ;; arm64) arch=arm64 ;; *) warn "no yq build for $(uname -m)"; return 1 ;; esac
+	[[ "$DRY_RUN" == 1 ]] && { info "[dry-run] install yq $YQ_VERSION from its GitHub release"; return 0; }
 	run mkdir -p "$HOME/.local/bin"
-	download "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_$arch" "$RUN_DIR/yq"
-	[[ "$DRY_RUN" == 1 ]] && return 0
-	if [[ "$(sha256_of "$RUN_DIR/yq")" != "$(yq_sha256 "$arch")" ]]; then warn "the yq download has an unexpected checksum"; return 1; fi
-	install -m 755 "$RUN_DIR/yq" "$HOME/.local/bin/yq"
+	download_checked "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_$arch" "$RUN_DIR/yq" "$(yq_sha256 "$arch")" || return 1
+	run install -m 755 "$RUN_DIR/yq" "$HOME/.local/bin/yq"
 }
 
 # sha256 of each binary in the yq release, from the GitHub release assets.
@@ -228,24 +233,21 @@ yq_sha256() {
 	esac
 }
 
+RATE_MIRRORS_VERSION=v0.36.0
 # rate-mirrors is not packaged for apt; its release is a static binary, and zsh/apt-mirror.py has its own speed test without it.
 install_rate_mirrors() {
 	if has rate-mirrors; then info "ok: rate-mirrors"; return 0; fi
-	local arch version=v0.36.0
+	local arch version="$RATE_MIRRORS_VERSION"
 	case "$(machine_arch)" in x64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) warn "no rate-mirrors build for $(uname -m)"; return 1 ;; esac
 	local name="rate-mirrors-$version-$arch-unknown-linux-musl"
+	[[ "$DRY_RUN" == 1 ]] && { info "[dry-run] install rate-mirrors $version from its GitHub release"; return 0; }
 	run mkdir -p "$HOME/.local/bin"
-	download "https://github.com/westandskif/rate-mirrors/releases/download/$version/$name.tar.gz" "$RUN_DIR/rate-mirrors.tar.gz"
-	[[ "$DRY_RUN" == 1 ]] && return 0
-	if [[ "$(sha256_of "$RUN_DIR/rate-mirrors.tar.gz")" != "$(rate_mirrors_sha256 "$arch")" ]]; then
-		warn "the rate-mirrors download has an unexpected checksum"
-		return 1
-	fi
-	tar -xzf "$RUN_DIR/rate-mirrors.tar.gz" -C "$RUN_DIR" "$name/rate_mirrors"
-	install -m 755 "$RUN_DIR/$name/rate_mirrors" "$HOME/.local/bin/rate-mirrors"
+	download_checked "https://github.com/westandskif/rate-mirrors/releases/download/$version/$name.tar.gz" "$RUN_DIR/rate-mirrors.tar.gz" "$(rate_mirrors_sha256 "$arch")" || return 1
+	run tar -xzf "$RUN_DIR/rate-mirrors.tar.gz" -C "$RUN_DIR" "$name/rate_mirrors"
+	run install -m 755 "$RUN_DIR/$name/rate_mirrors" "$HOME/.local/bin/rate-mirrors"
 }
 
-# sha256 of each rate-mirrors v0.36.0 archive, from the GitHub release assets.
+# sha256 of each archive in this rate-mirrors release, from the GitHub release assets.
 rate_mirrors_sha256() {
 	case "$1" in
 		x86_64) echo a5773ac31c0096047ae507b7b9270ca46b6be596dfe95dbc71f80bb471063caa ;;
@@ -265,13 +267,22 @@ install_nerd_fonts() {
 
 # rustup conflicts with Ubuntu's Rust packages (rustc, cargo, rustfmt and others), so this is the one setup.sh apt install allowed to remove packages.
 apt_rustup() {
-	native_installed rustup && { info "ok: rustup"; return 0; }
+	{ native_installed rustup || has rustup; } && { info "ok: rustup"; return 0; }
+	# Debian 12 and Ubuntu 22.04 have no rustup package.
+	apt-cache show rustup >/dev/null 2>&1 || { install_rustup; return; }
 	as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y rustup
 }
 
-# Ubuntu names the Compose v2 package docker-compose-v2; Debian calls it docker-compose.
-apt_docker_compose() {
-	if apt-cache show docker-compose-v2 >/dev/null 2>&1; then install_native docker-compose-v2; else install_native docker-compose; fi
+# podman-docker conflicts with docker.io, and docker-buildx needs docker.io, so a machine with podman-docker keeps Podman.
+apt_docker() {
+	if native_installed podman-docker; then
+		note_manual "podman-docker is installed, so Docker was not: remove podman-docker (sudo apt-get remove podman-docker) and run ./setup.sh --only packages,services for Docker"
+		return 0
+	fi
+	# Ubuntu names the Compose v2 package docker-compose-v2; Debian calls it docker-compose.
+	local compose=docker-compose
+	apt-cache show docker-compose-v2 >/dev/null 2>&1 && compose=docker-compose-v2
+	install_native docker.io "$compose" docker-buildx
 }
 
 woeusb_hint() {
@@ -289,7 +300,7 @@ step_services() {
 		info "systemd is not running here, so services were not enabled"
 		return 0
 	fi
-	if has docker; then
+	if has docker && ! native_installed podman-docker; then
 		as_root systemctl enable --now docker.socket || status=1
 		in_group docker || { as_root usermod -aG docker "$USER" && note_relogin "the docker group (docker without sudo)"; }
 	fi

@@ -29,6 +29,19 @@ sha256_of() {
 	fi
 }
 
+# download_checked <url> <file> <sha256>: downloads the file and keeps it only when its sha256 matches.
+download_checked() {
+	if ! curl -fsSL --retry 3 -o "$2" "$1"; then
+		echo "could not download $1" >&2
+		return 1
+	fi
+	if [[ "$(sha256_of "$2")" != "$3" ]]; then
+		echo "the download of $1 has an unexpected checksum" >&2
+		rm -f "$2"
+		return 1
+	fi
+}
+
 # install_nerd_font <FiraCode|JetBrainsMono|Hack>: downloads the release archive, checks it, and unpacks the .ttf files.
 install_nerd_font() {
 	local name="$1" sha dir tmp
@@ -36,13 +49,7 @@ install_nerd_font() {
 	dir="$(nerd_font_dir "$name")"
 	# setup.sh (RUN_DIR) and vscode/install.sh (TMP_DIR) remove these folders on exit, also after Ctrl-C.
 	tmp="$(mktemp -d "${RUN_DIR:-${TMP_DIR:-${TMPDIR:-/tmp}}}/nerd-font.XXXXXX")" || return 1
-	if ! curl -fsSL --retry 3 -o "$tmp/font.tar.xz" "https://github.com/ryanoasis/nerd-fonts/releases/download/$NERD_FONTS_VERSION/$name.tar.xz"; then
-		echo "could not download the $name Nerd Font" >&2
-		rm -rf "$tmp"
-		return 1
-	fi
-	if [[ "$(sha256_of "$tmp/font.tar.xz")" != "$sha" ]]; then
-		echo "the $name Nerd Font download has an unexpected checksum" >&2
+	if ! download_checked "https://github.com/ryanoasis/nerd-fonts/releases/download/$NERD_FONTS_VERSION/$name.tar.xz" "$tmp/font.tar.xz" "$sha"; then
 		rm -rf "$tmp"
 		return 1
 	fi

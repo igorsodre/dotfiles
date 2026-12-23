@@ -21,10 +21,15 @@ python3 $A --dry-run > /tmp/dry 2>&1
 check "the built-in speed test ranks mirrors without rate-mirrors" 'grep -q "MB/s" /tmp/dry'
 check "a dry run names the change and writes nothing" 'grep -q "tuxedo-ubuntu-mirrors.sources: $TUX/archive" /tmp/dry && diff -r /tmp/before $D >/dev/null'
 
-curl -sSL https://github.com/westandskif/rate-mirrors/releases/download/v0.36.0/rate-mirrors-v0.36.0-x86_64-unknown-linux-musl.tar.gz | tar -xzO --wildcards '*/rate_mirrors' > /usr/local/bin/rate-mirrors && chmod +x /usr/local/bin/rate-mirrors
+(
+	source /r/setup/lib/core.sh && source /r/setup/lib/os.sh && source /r/setup/lib/fonts.sh && source /r/setup/steps/linux.sh
+	OS=linux DRY_RUN=0 RUN_DIR=$(mktemp -d)
+	install_rate_mirrors >/tmp/install-rm 2>&1
+) && ln -sf /root/.local/bin/rate-mirrors /usr/local/bin/rate-mirrors
+check "install_rate_mirrors installs the checked release" '[[ -x /root/.local/bin/rate-mirrors ]] || { cat /tmp/install-rm; false; }'
 python3 $A > /tmp/run1 2>&1;
 uri() { awk -v f="$1" '/^URIs:/ { n++; if (n == f) print $2 }' $D/tuxedo-ubuntu-mirrors.sources; }
-check "a run with rate-mirrors finishes and apt-get update passes" 'grep -q "^done" /tmp/run1 && ! grep -q "built-in" /tmp/run1'
+check "a run with rate-mirrors finishes and apt-get update passes" 'grep -q "^done" /tmp/run1 && ! grep -q "built-in\|MB/s" /tmp/run1 || { tail /tmp/run1; false; }'
 check "the archive entry moves to a Brazilian mirror" '[[ "$(uri 1)" != "$TUX/archive.ubuntu.com/ubuntu" ]] && grep -qF "$(uri 1)" <(curl -s http://mirrors.ubuntu.com/BR.txt)'
 check "the security entry and TUXEDO's own repository stay" '[[ "$(uri 2)" == "$TUX/security.ubuntu.com/ubuntu" ]] && cmp -s /tmp/before/tuxedo.sources $D/tuxedo.sources'
 check "a .list entry moves, its options and the commented line stay" 'grep -q "^deb \[arch=amd64\] $(uri 1) noble-backports main" $D/mint-style.list && grep -q "^# deb http://archive.ubuntu.com/ubuntu noble-backports" $D/mint-style.list'
@@ -33,10 +38,17 @@ first=$(uri 1)/
 python3 - > /tmp/keep 2>&1 <<PYTEST
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("m", "$A"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-m.rank = lambda *a: ["http://archive.ubuntu.com/ubuntu/", "$(uri 1)/", "$TUX/archive.ubuntu.com/ubuntu/"]
+m.rank = lambda *a: ["http://archive.ubuntu.com/ubuntu/", "https://ubuntu.letscloud.io/ubuntu/", "$(uri 1)/", "$TUX/archive.ubuntu.com/ubuntu/"]
 sys.argv = ["apt-mirror.py", "--dry-run"]; m.main()
 PYTEST
 check "a run keeps the current mirror while it ranks in the top three" 'grep -q "^ok: the archive already uses $(uri 1)/" /tmp/keep'
+python3 - > /tmp/keep4 2>&1 <<PYTEST
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("m", "$A"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+m.rank = lambda *a: ["http://archive.ubuntu.com/ubuntu/", "https://ubuntu.letscloud.io/ubuntu/", "$TUX/archive.ubuntu.com/ubuntu/", "$(uri 1)/"]
+sys.argv = ["apt-mirror.py", "--dry-run"]; m.main()
+PYTEST
+check "a current mirror ranked fourth is replaced" 'grep -q "> http://archive.ubuntu.com/ubuntu$" /tmp/keep4'
 printf 'deb http://localhost:3142/archive.ubuntu.com/ubuntu noble main\n' > $D/cache.list
 printf 'Types: deb\nURIs:http://archive.ubuntu.com/ubuntu\nSuites: noble-proposed\nComponents: main\nEnabled: yes\n' > $D/nospace.sources
 python3 $A --country US > /tmp/run3 2>&1
@@ -64,9 +76,51 @@ python3 - > /tmp/stale 2>&1 <<PYTEST
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("m", "$A"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 m.rank = lambda *a: ["$TUX/archive.ubuntu.com/ubuntu/", "http://archive.ubuntu.com/ubuntu/"]
+m.updates_date = lambda mirror, codename: 1e9 - (5 * 86400 if mirror.startswith("$TUX") else 0)
 sys.argv = ["apt-mirror.py", "--dry-run"]; m.main()
 PYTEST
-check "a mirror days behind archive.ubuntu.com is skipped" 'grep -q "^skipped $TUX/archive.ubuntu.com/ubuntu/: [0-9]* days behind" /tmp/stale && grep -q "> http://archive.ubuntu.com/ubuntu$" /tmp/stale'
+check "a mirror days behind archive.ubuntu.com is skipped" 'grep -q "^skipped $TUX/archive.ubuntu.com/ubuntu/: 5 days behind" /tmp/stale && grep -q "> http://archive.ubuntu.com/ubuntu$" /tmp/stale'
+python3 - > /tmp/inject 2>&1 <<'PYTEST'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("m", "/r/zsh/apt-mirror.py"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+bad = "http://evil.example/ubuntu?x=\\nTrusted:yes"
+listed = m.fetch
+m.fetch = lambda url, timeout=15: listed(url, timeout) + bad + "\n" if "mirrors.ubuntu.com" in url else listed(url, timeout)
+seen = []
+m.rank = lambda candidates, *a: seen.extend(candidates) or ["http://archive.ubuntu.com/ubuntu/"]
+sys.argv = ["apt-mirror.py", "--dry-run"]
+m.main()
+print("candidate", any("evil" in uri for uri in seen))
+open("/tmp/one.sources", "w").write("Types: deb\nURIs: http://archive.ubuntu.com/ubuntu\nSuites: noble\n")
+print("replaced", repr(m.replace_uris("/tmp/one.sources", {"http://archive.ubuntu.com/ubuntu"}, "http://x.example/a\\nTrusted:yes")))
+PYTEST
+check "a mirror list line that is not a plain URL is skipped" 'grep -q "skipped a mirror list line" /tmp/inject && grep -q "^candidate False" /tmp/inject'
+check "a backslash in the new URI is written as it is" 'grep -qF "URIs: http://x.example/a\\\\nTrusted:yes" /tmp/inject || { cat /tmp/inject; false; }'
+mv $D/mint-style.list /tmp/mint-style.list
+python3 - > /tmp/https 2>&1 <<PYTEST
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("m", "$A"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+calls = []
+m.rank = lambda candidates, codename, arch, protocols: calls.append(protocols) or ["https://ubuntu.letscloud.io/ubuntu/"]
+m.updates_date = lambda *a: 1e9
+sys.argv = ["apt-mirror.py", "--dry-run"]; m.main()
+print("protocols", calls)
+PYTEST
+mv /tmp/mint-style.list $D/mint-style.list
+check "https entries are ranked against https mirrors only" 'grep -qF "protocols [['"'https'"']]" /tmp/https || { cat /tmp/https; false; }'
+cp -a $D /tmp/before-fail
+python3 - > /tmp/fail 2>&1 <<PYTEST
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("m", "$A"); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+m.rank = lambda *a: ["https://ubuntu.letscloud.io/ubuntu/"]
+m.updates_date = lambda *a: 1e9
+real = m.apt_update
+m.apt_update = lambda mirror=None: False if mirror else real()
+sys.argv = ["apt-mirror.py"]; m.main()
+PYTEST
+check "a failed run puts the files back and keeps no backup or chosen mirror" 'grep -q "did not reach" /tmp/fail && diff -r /tmp/before-fail $D >/dev/null && ! compgen -G "/var/backups/dotfiles-apt-mirror/*" >/dev/null || { cat /tmp/fail; ls -R /var/backups/dotfiles-apt-mirror; false; }'
+zone() { ln -sf "/usr/share/zoneinfo/$1" /etc/localtime; python3 -c "import importlib.util; s = importlib.util.spec_from_file_location('m', '$A'); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); print(m.country_from_timezone())"; }
+check "the country comes from the zone name, also for a linked zone and an old name" '[[ "$(zone Europe/Bratislava) $(zone Asia/Calcutta) $(zone America/Sao_Paulo)" == "SK IN BR" ]] || { zone Europe/Bratislava; zone Asia/Calcutta; false; }'
 DOTFILES=/r zsh -fc "source /r/zsh/functions.zsh; update-mirrors --country ZZ" > /tmp/zsh-out 2>&1
 check "update-mirrors runs apt-mirror.py on Ubuntu" 'grep -q "mirror list for ZZ" /tmp/zsh-out || { cat /tmp/zsh-out; false; }'
 [[ $FAILS == 0 ]]

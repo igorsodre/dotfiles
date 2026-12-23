@@ -60,12 +60,15 @@ fi
 if (( $+commands[ng] )); then
   _ng_completion="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/ng-completion.zsh"
   if [[ ! -s $_ng_completion || $commands[ng] -nt $_ng_completion ]]; then
-    mkdir -p ${_ng_completion:h} && ng completion script >| $_ng_completion
+    mkdir -p ${_ng_completion:h} && ng completion script >| $_ng_completion.tmp \
+      && mv -f $_ng_completion.tmp $_ng_completion || rm -f $_ng_completion.tmp
   fi
   source $_ng_completion
   unset _ng_completion
 fi
 
+# Aliases from an older .zshrc would break the function definitions when .zshrc is sourced again.
+unalias update-mirrors update-mirrors-eos update-all-mirrors 2>/dev/null
 source "$DOTFILES/zsh/functions.zsh"
 
 # ls with icons and colours (lsd), folders first
@@ -99,9 +102,6 @@ else
   alias openhere='xdg-open . &> /dev/null'
   alias openenvironment='sudoedit /etc/environment'
   alias alert='notify-send --urgency=low -i "$([ $? = 0 ] && echo terminal || echo error)" "$(fc -ln -1 | sed -e '\''s/[;&|][[:space:]]*alert$//'\'')"'
-  unalias update-mirrors update-mirrors-eos 2>/dev/null
   alias eos-mirrors='eos-rankmirrors --sort rate --timeout 15'
-  function update-mirrors-eos { install-ranked-mirrors /etc/pacman.d/endeavouros-mirrorlist endeavouros }
-  alias update-all-mirrors='update-mirrors && update-mirrors-eos && paru -Syyu'
   alias update-keyring='sudo pacman -Sy archlinux-keyring endeavouros-keyring && sudo pacman -Su'
 fi

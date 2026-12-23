@@ -81,7 +81,7 @@ install_themes() {
 	fi
 	if ! cmp -s "$orchis/color-schemes/OrchisDark.colors" "$DATA_HOME/color-schemes/$COLOR_SCHEME.colors"; then
 		run mkdir -p "$DATA_HOME/color-schemes"
-		run cp "$orchis/color-schemes/OrchisDark.colors" "$DATA_HOME/color-schemes/"
+		run cp "$orchis/color-schemes/OrchisDark.colors" "$DATA_HOME/color-schemes/$COLOR_SCHEME.colors"
 	fi
 	install_dir "$magna" "$DATA_HOME/icons/$ICON_THEME" "$MAGNA"
 	install_dir "$sweet" "$DATA_HOME/plasma/look-and-feel/$SPLASH_THEME" "$SWEET"
@@ -213,9 +213,24 @@ kshortcut() {
 	kset kglobalshortcutsrc "$group" "$action" "$value"
 	shortcut_service_running || return 0
 	codes="$(IFS=,; echo "$*")"
-	run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.setForeignShortcut \
-		"array:string:$component,$action,dotfiles,$action" "array:int32:$codes" >/dev/null \
-		|| warn "the running shortcut service did not take $component/$action; it applies at the next login"
+	local id="array:string:$component,$action,dotfiles,$action" again="run ./setup.sh --only kde-look again after the next login"
+	# setForeignShortcut ignores a component the service has not loaded yet, such as a new copyq.desktop.
+	if [[ "$component" == *.desktop ]]; then
+		run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.doRegister "$id" >/dev/null || true
+	fi
+	if ! run dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.setForeignShortcut \
+		"$id" "array:int32:$codes" >/dev/null; then
+		warn "the running shortcut service did not take $component/$action; $again"
+		return 0
+	fi
+	[[ "$DRY_RUN" == 1 ]] && return 0
+	[[ "$(live_shortcut "$id")" == "$codes" ]] || warn "the running shortcut service did not keep $component/$action; $again"
+}
+
+# live_shortcut <actionId argument>: the Qt key codes the running service holds for the action, comma-separated.
+live_shortcut() {
+	dbus-send --session --print-reply --dest=org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.shortcut "$1" 2>/dev/null \
+		| awk '$1 == "int32" { printf "%s%s", sep, $2; sep = "," }'
 }
 
 shortcut_service_running() {
@@ -244,7 +259,10 @@ step_kde_panel() {
 		return 0
 	fi
 	if [[ "$DRY_RUN" == 1 ]]; then info "[dry-run] run setup/kde/panel.js in plasmashell"; return 0; fi
-	local battery=false
-	ls /sys/class/power_supply/BAT* >/dev/null 2>&1 && battery=true
+	local battery=false supply
+	# A Device scope is a mouse or keyboard battery.
+	for supply in /sys/class/power_supply/*; do
+		[[ "$(cat "$supply/type" 2>/dev/null)" == Battery && "$(cat "$supply/scope" 2>/dev/null)" != Device ]] && battery=true
+	done
 	qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "var HAS_BATTERY = $battery; $(cat "$REPO_DIR/setup/kde/panel.js")"
 }

@@ -27,7 +27,8 @@ as_root() {
 }
 
 # Lines for the end of the run. Steps run in subshells, so they go through files.
-note_relogin() { printf '%s\n' "$*" >> "$RUN_DIR/relogin"; }
+# A dry run changes nothing, so it needs no re-login.
+note_relogin() { [[ "${DRY_RUN:-0}" == 1 ]] || printf '%s\n' "$*" >> "$RUN_DIR/relogin"; }
 note_reboot() { printf '%s\n' "$*" >> "$RUN_DIR/reboot"; }
 note_manual() { printf '%s\n' "$*" >> "$RUN_DIR/manual"; }
 
