@@ -58,7 +58,7 @@ When a step fails, paste the summary into a new Claude Code session.
 
 ## Shell
 
-`.zshrc` works on Linux and macOS. Functions are in `zsh/functions.zsh`: `doupgrade` (on apt it waits for apt's lock, stops PackageKit when that holds it, and upgrades through apt-fast when it is installed), `docker-clean`, `docker-nuke`,
+`.zshrc` works on Linux and macOS. Functions are in `zsh/functions.zsh`: `doupgrade` (on apt it waits for apt's lock, stops PackageKit when that holds it, and upgrades through apt-fast, which setup installs from its Launchpad PPA on apt systems), `docker-clean`, `docker-nuke`,
 `git-hide`, `git-unhide`, `git-hidden`, `clean-build-dirs`, `gateway-ip`, `kvm-nested`, `supercode <file>` to edit a
 root-owned file in VS Code, and `find <text>` to search file names. `update-mirrors` picks fast nearby package
 mirrors: on Arch and Manjaro it ranks the pacman mirror list with rate-mirrors, and on EndeavourOS

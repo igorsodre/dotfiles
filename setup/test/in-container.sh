@@ -73,6 +73,7 @@ sed -i '/^dev|missing|/d' /home/tester/dotfiles/setup/packages.txt
 if command -v apt-get >/dev/null; then
 	# dpkg -s also succeeds for a removed package.
 	installed_deb() { [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" == "install ok installed" ]]; }
+	check "apt-fast comes from its PPA" 'installed_deb apt-fast && grep -q "^URIs: https://ppa.launchpadcontent.net/apt-fast/stable/ubuntu/" /etc/apt/sources.list.d/apt-fast.sources'
 	# setup.sh runs with pipefail, which a pipe into grep -q can break.
 	if grep -q '^ID=ubuntu' /etc/os-release; then
 		check "Ubuntu gets Compose v2 and buildx" 'installed_deb docker-compose-v2 && installed_deb docker-buildx'

@@ -123,7 +123,7 @@ apt-wait-for-locks() {
 	local -a locks=(/var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock)
 	local -a pids
 	local name i
-	for (( i = 0; i < 60; i++ )); do
+	for (( i = 0; i < 12; i++ )); do
 		pids=(${=${"$(sudo fuser $locks 2>/dev/null)"//[^0-9 ]/}})
 		(( ${#pids} )) || return 0
 		name="$(ps -o comm= -p $pids[1])"
@@ -135,7 +135,7 @@ apt-wait-for-locks() {
 		(( i )) || print "Waiting for $name (pid $pids[1]) to let go of apt's lock"
 		sleep 5
 	done
-	print -u2 "$name (pid $pids[1]) still holds apt's lock after 5 minutes. If it is stuck, run: sudo kill $pids[1]. Deleting the lock file does not stop it."
+	print -u2 "$name (pid $pids[1]) still holds apt's lock after a minute. If it is stuck, run: sudo kill $pids[1]. Deleting the lock file does not stop it."
 	return 1
 }
 

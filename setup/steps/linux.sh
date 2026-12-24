@@ -299,6 +299,26 @@ apt_docker() {
 	install_native "${packages[@]}"
 }
 
+# apt-fast is only in its Launchpad PPA. Its package is one script for every release, so Debian and releases the PPA
+# does not build for use the noble build.
+apt_fast() {
+	native_installed apt-fast && { info "ok: apt-fast"; return 0; }
+	local ppa=https://ppa.launchpadcontent.net/apt-fast/stable/ubuntu suite
+	suite="$(os_release_field UBUNTU_CODENAME)"
+	if [[ -z "$suite" ]] || ! curl -fsSI -m 20 "$ppa/dists/$suite/InRelease" >/dev/null 2>&1; then suite=noble; fi
+	[[ -d /etc/apt/keyrings ]] || as_root install -d -m 0755 /etc/apt/keyrings
+	apt_key "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xBC5934FD3DEBD4DAEA544F791E2824A7F22B44BD" \
+		/etc/apt/keyrings/apt-fast.asc BC5934FD3DEBD4DAEA544F791E2824A7F22B44BD || return
+	apt_source apt-fast "$ppa" <<SRC
+Types: deb
+URIs: $ppa/
+Suites: $suite
+Components: main
+Signed-By: /etc/apt/keyrings/apt-fast.asc
+SRC
+	as_root apt-get update && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y apt-fast
+}
+
 # apt_has <package>: true when apt can install the package. apt-cache show also succeeds for a name with no candidate.
 apt_has() {
 	# grep -q would stop reading early, and under pipefail apt-cache's SIGPIPE then fails the pipe.
