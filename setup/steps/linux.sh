@@ -183,6 +183,7 @@ step_packages() {
 	if is_plasma; then groups="$groups kde"; fi
 	if [[ "$WITH_TUXEDO" == 1 ]]; then groups="$groups tuxedo"; note_reboot "the TUXEDO drivers"; fi
 	if [[ "$WITH_WORK" == 1 ]]; then groups="$groups work"; fi
+	if [[ "$WITH_SNAP" == 1 ]]; then groups="$groups snap"; fi
 	info "groups: base $groups"
 	local cells=() cell
 	while IFS= read -r cell; do cells+=("$cell"); done < <(packages_for base)
@@ -300,6 +301,20 @@ apt_docker() {
 	install_native "${packages[@]}"
 }
 
+# TUXEDO OS and Linux Mint pin snapd to a negative priority in /etc/apt/preferences.d, which makes it uninstallable.
+apt_snapd() {
+	native_installed snapd && { info "ok: snapd"; return 0; }
+	local file
+	for file in /etc/apt/preferences.d/*; do
+		[[ -f "$file" ]] || continue
+		if awk 'BEGIN { RS = "" } /(^|\n)Package:[^\n]*snapd/ && /Pin-Priority:[ \t]*-/ { found = 1 } END { exit !found }' "$file"; then
+			info "$file blocks snapd, so it is removed (--snap)"
+			as_root rm -f "$file"
+		fi
+	done
+	install_native snapd
+}
+
 # apt-fast is only in its Launchpad PPA. Its package is one script for every release, so Debian and releases the PPA
 # does not build for use the noble build.
 apt_fast() {
@@ -345,6 +360,9 @@ step_services() {
 	if has docker && ! native_installed podman-docker && systemctl cat docker.socket >/dev/null 2>&1; then
 		as_root systemctl enable --now docker.socket || status=1
 		in_group docker || { as_root usermod -aG docker "$USER" && note_relogin "the docker group (docker without sudo)"; }
+	fi
+	if [[ "$WITH_SNAP" == 1 ]] && has snap && systemctl cat snapd.socket >/dev/null 2>&1; then
+		as_root systemctl enable --now snapd.socket || status=1
 	fi
 	if has virsh; then
 		as_root systemctl enable --now libvirtd.socket || status=1

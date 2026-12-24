@@ -8,6 +8,7 @@
 #   ./setup.sh --dry-run          print what would change; the run log is still written
 #   ./setup.sh --tuxedo           also install the TUXEDO laptop drivers (Arch)
 #   ./setup.sh --work             also install the work apps (Slack)
+#   ./setup.sh --snap             also install snapd (Linux, not openSUSE)
 #   ./setup.sh cleanup            remove leftovers of earlier setups, after asking
 #   ./setup.sh vm-share <vm>      share ~/Shared with a libvirt VM through virtiofs
 #
@@ -42,6 +43,7 @@ LINUX_STEPS="system packages devtools asdf-migrate shell git editor services kde
 DARWIN_STEPS="homebrew brewfile devtools asdf-migrate shell git editor mac-apps mac-defaults"
 WITH_TUXEDO=0
 WITH_WORK=0
+WITH_SNAP=0
 FORCE_DESKTOP="${FORCE_DESKTOP:-0}"
 ONLY=""
 SKIP=""
@@ -65,6 +67,7 @@ while [[ $# -gt 0 ]]; do
 		--dry-run) DRY_RUN=1 ;;
 		--tuxedo) WITH_TUXEDO=1 ;;
 		--work) WITH_WORK=1 ;;
+		--snap) WITH_SNAP=1 ;;
 		-h | --help) usage; exit 0 ;;
 		cleanup | vm-share) COMMAND="$1" ;;
 		-*) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
