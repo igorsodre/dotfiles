@@ -85,9 +85,7 @@
 		"javascript": "javascriptreact"
 	},
 	"emmet.showSuggestionsAsSnippets": true,
-	"xml.server.binary.trustedHashes": [
-		"160c3a783fc8ba5cb4b00a98357069c0c8e34ce8816f4f966cee4c1515baa767"
-	],
+	"xml.server.binary.trustedHashes": ["160c3a783fc8ba5cb4b00a98357069c0c8e34ce8816f4f966cee4c1515baa767"],
 	"docker.extension.enableComposeLanguageServer": false,
 	"[dockercompose]": {
 		"editor.defaultFormatter": "ms-azuretools.vscode-containers"
@@ -95,42 +93,13 @@
 	"extensions.experimental.affinity": {
 		"asvetliakov.vscode-neovim": 1
 	},
-	"vscode-neovim.ctrlKeysForNormalMode": [
-		"d",
-		"e",
-		"i",
-		"k",
-		"l",
-		"n",
-		"o",
-		"r",
-		"t",
-		"u",
-		"/",
-		"backspace",
-		"delete"
-	],
-	"vscode-neovim.ctrlKeysForInsertMode": [
-		"b",
-		"i",
-		"k",
-		"l",
-		"n",
-		"o",
-		"r",
-		"t",
-		"u",
-		"w"
-	],
+	"vscode-neovim.ctrlKeysForNormalMode": ["d", "e", "i", "k", "l", "n", "o", "r", "t", "u", "/", "backspace", "delete"],
+	"vscode-neovim.ctrlKeysForInsertMode": ["b", "i", "k", "l", "n", "o", "r", "t", "u", "w"],
 	"vscode-neovim.neovimExecutablePaths.linux": "/home/sodre/.local/share/bob/nvim-bin/nvim",
 	"claudeCode.newLook": true,
 	"todo-tree.ripgrep.ripgrep": "/usr/local/bin/rg",
 	"editor.linkedEditing": true,
-	"css.enabledLanguages": [
-		"html",
-		"javascriptreact",
-		"typescriptreact"
-	],
+	"css.enabledLanguages": ["html", "javascriptreact", "typescriptreact"],
 	"cSpell.language": "en,pt-BR,es",
 	"cSpell.patterns": [
 		{ "name": "HashComment", "pattern": "/(?<![$\\w{])#(?![#!]).*/g" },
@@ -146,5 +115,6 @@
 			"languageId": "typescript,typescriptreact,javascript,javascriptreact,csharp,rust,go,java,kotlin,c,cpp,swift,php,jsonc,scss,less,css",
 			"includeRegExpList": ["SlashComment", "BlockComment"]
 		}
-	]
+	],
+	"cSpell.userWords": ["Powerlevel"]
 }
