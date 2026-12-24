@@ -128,6 +128,10 @@ print_summary() {
 	if [[ -s "$RUN_DIR/failed" ]]; then
 		while IFS= read -r name; do
 			say ""
+			if grep -q '^  ! ' "$RUN_DIR/step-$name.log"; then
+				say "--- problems in $name"
+				grep '^  ! ' "$RUN_DIR/step-$name.log" | sed 's/^/  | /'
+			fi
 			say "--- last lines of $name"
 			tail -n 15 "$RUN_DIR/step-$name.log" | sed 's/^/  | /'
 		done < "$RUN_DIR/failed"

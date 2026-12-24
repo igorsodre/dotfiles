@@ -286,6 +286,7 @@ apt_rustup() {
 
 # podman-docker conflicts with docker.io, and docker-buildx needs docker.io, so a machine with podman-docker keeps Podman.
 apt_docker() {
+	if native_installed docker-desktop; then info "ok: Docker Desktop, which brings its own Compose and buildx"; return 0; fi
 	if native_installed podman-docker; then
 		note_manual "podman-docker is installed, so Docker was not: remove podman-docker (sudo apt-get remove podman-docker) and run ./setup.sh --only packages,services for Docker"
 		return 0
@@ -340,7 +341,8 @@ step_services() {
 		info "systemd is not running here, so services were not enabled"
 		return 0
 	fi
-	if has docker && ! native_installed podman-docker; then
+	# Docker Desktop runs its engine in a VM, so it has no docker.socket.
+	if has docker && ! native_installed podman-docker && systemctl cat docker.socket >/dev/null 2>&1; then
 		as_root systemctl enable --now docker.socket || status=1
 		in_group docker || { as_root usermod -aG docker "$USER" && note_relogin "the docker group (docker without sudo)"; }
 	fi

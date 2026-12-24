@@ -21,8 +21,9 @@ packages_for() {
 	done
 }
 
-# Packages that conflict with one already installed that does the same job. docker-ce and its plugins come from Docker's own repository.
-SATISFIED_BY="tealdeer:tldr docker.io:docker-ce moby-engine:docker-ce docker-buildx:docker-buildx-plugin docker-compose-v2:docker-compose-plugin docker-compose:docker-compose-plugin"
+# Packages that conflict with one already installed that does the same job. docker-ce, docker-desktop and their plugins come from
+# Docker's own repository.
+SATISFIED_BY="tealdeer:tldr docker.io:docker-ce moby-engine:docker-ce docker.io:docker-desktop moby-engine:docker-desktop docker-buildx:docker-buildx-plugin docker-compose-v2:docker-compose-plugin docker-compose:docker-compose-plugin"
 
 native_installed() {
 	local pair
@@ -47,6 +48,17 @@ native_install() {
 		apt) as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades --no-remove "$@" ;;
 		dnf) as_root dnf install -y "$@" ;;
 		zypper) as_root zypper --non-interactive install --no-recommends "$@" ;;
+	esac
+}
+
+# native_available <name>: true when the package manager has the package (installed or not).
+native_available() {
+	case "$PACKAGE_MANAGER" in
+		pacman) pacman -Si "$1" >/dev/null 2>&1 || pacman -Sg "$1" >/dev/null 2>&1 ;;
+		# grep -q would stop reading early, and under pipefail apt-cache's SIGPIPE then fails the pipe.
+		apt) apt-cache show --no-all-versions "$1" 2>/dev/null | grep '^Package:' >/dev/null ;;
+		dnf) dnf -q info "$1" >/dev/null 2>&1 ;;
+		zypper) zypper --non-interactive -q search -x -t package "$1" >/dev/null 2>&1 ;;
 	esac
 }
 
@@ -84,19 +96,40 @@ install_aur() {
 	fi
 }
 
+# Flatpak runtimes are gigabytes and need a session bus, which test containers do not have, so a test run only records the ids.
+FLATPAK_TEST_LIST="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-test-flatpaks"
+
+flatpak_installed() {
+	if [[ -n "${DOTFILES_TEST_SKIP_FLATPAK:-}" ]]; then grep -qx "$1" "$FLATPAK_TEST_LIST" 2>/dev/null; return; fi
+	flatpak info "$1" >/dev/null 2>&1
+}
+
 install_flatpak() {
 	local missing=() id
-	for id in "$@"; do flatpak info "$id" >/dev/null 2>&1 || missing+=("$id"); done
+	for id in "$@"; do flatpak_installed "$id" || missing+=("$id"); done
 	[[ ${#missing[@]} == 0 ]] && { info "ok: $* (Flatpak)"; return 0; }
 	has flatpak || { warn "flatpak is missing, so these were skipped: ${missing[*]}"; return 1; }
-	# Flatpak runtimes are gigabytes and need a session bus, which test containers do not have.
-	[[ -n "${DOTFILES_TEST_SKIP_FLATPAK:-}" ]] && { info "test run: not installing ${missing[*]}"; return 0; }
+	if [[ -n "${DOTFILES_TEST_SKIP_FLATPAK:-}" ]]; then
+		info "test run: not installing ${missing[*]}"
+		[[ "$DRY_RUN" == 1 ]] || { mkdir -p "${FLATPAK_TEST_LIST%/*}" && printf '%s\n' "${missing[@]}" >> "$FLATPAK_TEST_LIST"; }
+		return 0
+	fi
 	run flatpak install --user -y --noninteractive flathub "${missing[@]}"
+}
+
+# alternative_present <mise:tool | uv:package | flatpak:id>
+alternative_present() {
+	case "$1" in
+		mise:*) mise where "${1#mise:}" >/dev/null 2>&1 ;;
+		uv:*) uv tool list 2>/dev/null | grep "^${1#uv:} " >/dev/null ;;
+		flatpak:*) flatpak_installed "${1#flatpak:}" ;;
+		*) return 1 ;;
+	esac
 }
 
 # install_cells <cells...>: each cell from packages.txt; returns 1 when anything failed, after trying everything.
 install_cells() {
-	local cell word natives=() aurs=() flatpaks=() functions=() status=0 failed=0
+	local cell word natives=() aurs=() flatpaks=() functions=() fallbacks=() alternatives=() status=0 failed=0
 	for cell in "$@"; do
 		for word in $cell; do
 			case "$word" in
@@ -104,16 +137,61 @@ install_cells() {
 				aur:*) aurs+=("${word#aur:}") ;;
 				flatpak:*) flatpaks+=("${word#flatpak:}") ;;
 				fn:*) functions+=("${word#fn:}") ;;
+				*/*)
+					if native_installed "${word%%/*}"; then natives+=("${word%%/*}")
+					elif alternative_present "${word#*/}"; then alternatives+=("${word#*/}")
+					elif native_available "${word%%/*}"; then fallbacks+=("$word")
+					else alternatives+=("${word#*/}"); fi
+					;;
 				*) natives+=("$word") ;;
 			esac
 		done
 	done
 	if [[ ${#natives[@]} -gt 0 ]]; then install_native "${natives[@]}" || status=1; fi
+	if [[ ${#fallbacks[@]} -gt 0 ]]; then
+		if ! native_install "${fallbacks[@]%%/*}"; then
+			for word in "${fallbacks[@]}"; do native_install "${word%%/*}" || true; done
+		fi
+		for word in "${fallbacks[@]}"; do
+			native_installed "${word%%/*}" && continue
+			info "${word%%/*} did not install, so it comes from ${word#*/}"
+			alternatives+=("${word#*/}")
+		done
+	fi
 	if [[ ${#aurs[@]} -gt 0 ]]; then install_aur "${aurs[@]}" || status=1; fi
 	if [[ ${#flatpaks[@]} -gt 0 ]]; then install_flatpak "${flatpaks[@]}" || status=1; fi
 	local fn
 	for fn in $(printf '%s\n' ${functions[@]+"${functions[@]}"} | sort -u); do
 		part "$fn"
 	done
+	if [[ ${#alternatives[@]} -gt 0 ]]; then install_alternatives "${alternatives[@]}" || status=1; fi
 	[[ $status == 0 && $failed == 0 ]]
+}
+
+# install_alternatives <mise:tool | uv:package | flatpak:id...>: for packages this system cannot install. They run after the fn: cells,
+# which install mise and uv. The mise tools go in their own file so the repo's linked mise config stays as it is.
+install_alternatives() {
+	local alt mise_tools=() uv_packages=() flatpaks=() present=() status=0
+	for alt in "$@"; do
+		case "$alt" in
+			flatpak:*) flatpaks+=("${alt#flatpak:}") ;;
+			mise:*) if alternative_present "$alt"; then present+=("$alt"); else mise_tools+=("${alt#mise:}@latest"); fi ;;
+			uv:*) if alternative_present "$alt"; then present+=("$alt"); else uv_packages+=("${alt#uv:}"); fi ;;
+			*) warn "unknown alternative: $alt"; status=1 ;;
+		esac
+	done
+	if [[ ${#flatpaks[@]} -gt 0 ]]; then install_flatpak "${flatpaks[@]}" || status=1; fi
+	if [[ ${#present[@]} -gt 0 ]]; then info "ok: ${present[*]} (no system package)"; fi
+	[[ ${#mise_tools[@]} == 0 && ${#uv_packages[@]} == 0 ]] && return $status
+	info "no system package, so these come from mise or uv: ${mise_tools[*]} ${uv_packages[*]}"
+	if [[ ${#mise_tools[@]} -gt 0 ]]; then
+		if has mise || [[ "$DRY_RUN" == 1 ]]; then
+			run mise use -g --path "${XDG_CONFIG_HOME:-$HOME/.config}/mise/conf.d/setup-alternatives.toml" "${mise_tools[@]}" || status=1
+		else warn "mise is missing for: ${mise_tools[*]}"; status=1; fi
+	fi
+	for alt in ${uv_packages[@]+"${uv_packages[@]}"}; do
+		if has uv || [[ "$DRY_RUN" == 1 ]]; then run uv tool install "$alt" || status=1
+		else warn "uv is missing for: $alt"; status=1; fi
+	done
+	return $status
 }

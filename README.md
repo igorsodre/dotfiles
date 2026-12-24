@@ -45,7 +45,7 @@ When a step fails, paste the summary into a new Claude Code session.
 | step | what it does |
 |---|---|
 | system | sudo timeout, package manager settings, extra repositories (VS Code, Brave, Mozilla), AUR helper on Arch |
-| packages | the packages in `setup/packages.txt` for this distro |
+| packages | the packages in `setup/packages.txt` for this distro; a command-line tool the distro lacks comes from mise or uv, and a desktop app from Flathub |
 | homebrew, brewfile | macOS: Homebrew and `setup/Brewfile` |
 | devtools | mise (Node, pnpm, .NET 10, Go, Java from `config/mise/config.toml`), rustup, uv, and their tools |
 | asdf-migrate | checks that mise, uv and rustup provide what asdf had, reinstalls its cargo crates, then removes asdf after asking (versions are not copied) |

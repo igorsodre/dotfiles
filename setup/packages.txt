@@ -1,5 +1,6 @@
 # group|what|pacman|apt|dnf|zypper
 # A cell holds package names, "-" (none), aur:<name>, flatpak:<id> or fn:<function in setup/steps/linux.sh>.
+# <name>/mise:<tool>, <name>/uv:<package> or <name>/flatpak:<id> installs it with mise, uv or Flatpak when this system has no package <name> or it fails to install.
 # Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo only with --tuxedo; work only with --work.
 base|git|git|git|git|git
 base|curl|curl|curl|curl|curl
@@ -12,26 +13,26 @@ base|ssh client|openssh|openssh-client|openssh-clients|openssh-clients
 base|flatpak|flatpak|flatpak|flatpak|flatpak
 base|rate-mirrors|rate-mirrors|fn:install_rate_mirrors|-|-
 base|apt-fast|-|fn:apt_fast|-|-
-dev|gh|github-cli|gh|gh|gh
-dev|git-lfs|git-lfs|git-lfs|git-lfs|git-lfs
-dev|delta|git-delta|git-delta|git-delta|git-delta
-dev|lazygit|lazygit|lazygit|lazygit|lazygit
-dev|zoxide|zoxide|zoxide|zoxide|zoxide
-dev|lsd|lsd|lsd|lsd|lsd
-dev|eza|eza|eza|eza|eza
-dev|fzf|fzf|fzf|fzf|fzf
-dev|ripgrep|ripgrep|ripgrep|ripgrep|ripgrep
-dev|fd|fd|fd-find|fd-find|fd
-dev|bat|bat|bat|bat|bat
-dev|jq|jq|jq|jq|jq
+dev|gh|github-cli/mise:gh|gh/mise:gh|gh/mise:gh|gh/mise:gh
+dev|git-lfs|git-lfs/mise:git-lfs|git-lfs/mise:git-lfs|git-lfs/mise:git-lfs|git-lfs/mise:git-lfs
+dev|delta|git-delta/mise:delta|git-delta/mise:delta|git-delta/mise:delta|git-delta/mise:delta
+dev|lazygit|lazygit/mise:lazygit|lazygit/mise:lazygit|lazygit/mise:lazygit|lazygit/mise:lazygit
+dev|zoxide|zoxide/mise:zoxide|zoxide/mise:zoxide|zoxide/mise:zoxide|zoxide/mise:zoxide
+dev|lsd|lsd/mise:lsd|lsd/mise:lsd|lsd/mise:lsd|lsd/mise:lsd
+dev|eza|eza/mise:eza|eza/mise:eza|eza/mise:eza|eza/mise:eza
+dev|fzf|fzf/mise:fzf|fzf/mise:fzf|fzf/mise:fzf|fzf/mise:fzf
+dev|ripgrep|ripgrep/mise:ripgrep|ripgrep/mise:ripgrep|ripgrep/mise:ripgrep|ripgrep/mise:ripgrep
+dev|fd|fd/mise:fd|fd-find/mise:fd|fd-find/mise:fd|fd/mise:fd
+dev|bat|bat/mise:bat|bat/mise:bat|bat/mise:bat|bat/mise:bat
+dev|jq|jq/mise:jq|jq/mise:jq|jq/mise:jq|jq/mise:jq
 dev|yq|go-yq|fn:install_yq|yq|yq
-dev|shellcheck|shellcheck|shellcheck|ShellCheck|ShellCheck
-dev|shfmt|shfmt|shfmt|shfmt|shfmt
-dev|fastfetch|fastfetch|fastfetch|fastfetch|fastfetch
-dev|btop|btop|btop|btop|btop
+dev|shellcheck|shellcheck/mise:shellcheck|shellcheck/mise:shellcheck|ShellCheck/mise:shellcheck|ShellCheck/mise:shellcheck
+dev|shfmt|shfmt/mise:shfmt|shfmt/mise:shfmt|shfmt/mise:shfmt|shfmt/mise:shfmt
+dev|fastfetch|fastfetch/mise:fastfetch|fastfetch/mise:fastfetch|fastfetch/mise:fastfetch|fastfetch/mise:fastfetch
+dev|btop|btop/mise:btop|btop/mise:btop|btop/mise:btop|btop/mise:btop
 dev|htop|htop|htop|htop|htop
-dev|tealdeer|tealdeer|tealdeer|-|tealdeer
-dev|ranger|ranger|ranger|ranger|ranger
+dev|tealdeer|tealdeer/mise:tealdeer|tealdeer/mise:tealdeer|tealdeer/mise:tealdeer|tealdeer/mise:tealdeer
+dev|ranger|ranger/uv:ranger-fm|ranger/uv:ranger-fm|ranger/uv:ranger-fm|ranger/uv:ranger-fm
 dev|mise|mise|fn:install_mise|fn:install_mise|fn:install_mise
 dev|uv|uv|fn:install_uv|uv|fn:install_uv
 dev|rustup|rustup|fn:apt_rustup|fn:install_rustup|rustup
@@ -49,9 +50,9 @@ desktop|firefox developer edition|firefox-developer-edition|firefox-devedition|-
 desktop|spotify|aur:spotify|flatpak:com.spotify.Client|flatpak:com.spotify.Client|flatpak:com.spotify.Client
 desktop|discord|discord|flatpak:com.discordapp.Discord|flatpak:com.discordapp.Discord|flatpak:com.discordapp.Discord
 work|slack|aur:slack-desktop|flatpak:com.slack.Slack|flatpak:com.slack.Slack|flatpak:com.slack.Slack
-desktop|qbittorrent|qbittorrent|qbittorrent|qbittorrent|qbittorrent
-desktop|gimp|gimp|gimp|gimp|gimp
-desktop|vlc|vlc|vlc|vlc|vlc
+desktop|qbittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent
+desktop|gimp|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP
+desktop|vlc|vlc/flatpak:org.videolan.VLC|vlc/flatpak:org.videolan.VLC|vlc/flatpak:org.videolan.VLC|vlc/flatpak:org.videolan.VLC
 desktop|copyq|copyq|copyq|copyq|flatpak:com.github.hluk.copyq
 kde|kvantum|kvantum|qt6-style-kvantum|kvantum|kvantum-qt6 kvantum-manager
 kde|ssh passphrase dialog|ksshaskpass|ksshaskpass|ksshaskpass|ksshaskpass6

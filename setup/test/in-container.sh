@@ -40,7 +40,7 @@ run2=$?
 file_list > /tmp/after-run2
 run2_files="$(comm -3 /tmp/before-run2 /tmp/after-run2 | head -n 20)"
 snapshot() {
-	find / -xdev \( -path /proc -o -path /sys -o -path /tmp -o -path /dev -o -path /run -o -path /out -o -path /var/log -o -path /var/cache \
+	find / -xdev \( -path /proc -o -path /sys -o -path /tmp -o -path /var/tmp -o -path /dev -o -path /run -o -path /out -o -path /var/log -o -path /var/cache \
 		-o -path /home/tester/.local/state -o -path /home/tester/.cache \) -prune -o -printf '%p %s %T@ %C@\n' 2>/dev/null | sort
 }
 snapshot > /tmp/before-dry-run
@@ -69,6 +69,16 @@ bad=$?
 check "a missing package fails only the packages step" '[[ $bad == 2 ]] && grep -q "FAILED packages" /out/bad.log && grep -q "ok     git" /out/bad.log'
 check "the summary names the missing package" 'sed -n "/summary ===/,\$p" /out/bad.log | grep -q dotfiles-no-such-package'
 sed -i '/^dev|missing|/d' /home/tester/dotfiles/setup/packages.txt
+
+# A package this system does not have comes from its mise or uv alternative instead, once.
+sed -i '/^dev|gh|/i dev|alt-mise|dotfiles-no-such-package/mise:lazygit|dotfiles-no-such-package/mise:lazygit|dotfiles-no-such-package/mise:lazygit|dotfiles-no-such-package/mise:lazygit\ndev|alt-uv|dotfiles-no-such-package/uv:ranger-fm|dotfiles-no-such-package/uv:ranger-fm|dotfiles-no-such-package/uv:ranger-fm|dotfiles-no-such-package/uv:ranger-fm' /home/tester/dotfiles/setup/packages.txt
+as_tester ./setup.sh --only packages > /out/alt1.log 2>&1
+alt1=$?
+as_tester ./setup.sh --only packages > /out/alt2.log 2>&1
+alt2=$?
+check "a missing package with an alternative comes from mise or uv" '[[ $alt1 == 0 ]] && grep -q "no system package" /out/alt1.log && as_tester "PATH=\$HOME/.local/bin:\$PATH mise where lazygit" >/dev/null 2>&1 && as_tester "PATH=\$HOME/.local/bin:\$PATH uv tool list" | grep -q "^ranger-fm " || { grep -E "alternative|no system package|mise|uv tool|FAILED" /out/alt1.log | head; false; }'
+check "a second run leaves the alternatives as they are" '[[ $alt2 == 0 ]] && ! grep -E "^  \+ (mise use|uv tool install)" /out/alt2.log && grep "(no system package)" /out/alt2.log | grep "mise:lazygit" | grep -q "uv:ranger-fm" || { grep -E "mise|uv tool|no system package" /out/alt2.log | head; false; }'
+sed -i '/^dev|alt-/d' /home/tester/dotfiles/setup/packages.txt
 
 if command -v apt-get >/dev/null; then
 	# dpkg -s also succeeds for a removed package.
