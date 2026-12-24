@@ -13,8 +13,11 @@
 #
 # Run it as your own user. It asks for your password once.
 # Every run writes a log to ~/.local/state/dotfiles/ and ends with a summary to paste when something failed.
-set -o pipefail
+# Bash reads a script while it runs it, so the braces make it read the whole file first: a git pull or edit during a run
+# would otherwise run part of the new file.
 # shellcheck source-path=SCRIPTDIR
+{
+set -o pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OS_RELEASE_FILE="${OS_RELEASE_FILE:-/etc/os-release}"
@@ -128,3 +131,4 @@ esac
 print_summary
 [[ -s "$RUN_DIR/failed" ]] && exit 2
 exit 0
+}
