@@ -58,7 +58,7 @@ When a step fails, paste the summary into a new Claude Code session.
 
 ## Shell
 
-`.zshrc` works on Linux and macOS. Functions are in `zsh/functions.zsh`: `doupgrade`, `docker-clean`, `docker-nuke`,
+`.zshrc` works on Linux and macOS. Functions are in `zsh/functions.zsh`: `doupgrade` (on apt it waits for apt's lock, stops PackageKit when that holds it, and upgrades through apt-fast when it is installed), `docker-clean`, `docker-nuke`,
 `git-hide`, `git-unhide`, `git-hidden`, `clean-build-dirs`, `gateway-ip`, `kvm-nested`, `supercode <file>` to edit a
 root-owned file in VS Code, and `find <text>` to search file names. `update-mirrors` picks fast nearby package
 mirrors: on Arch and Manjaro it ranks the pacman mirror list with rate-mirrors, and on EndeavourOS
@@ -83,6 +83,7 @@ setup/test/kde-check.sh <cache>     # the KDE steps in a temporary home, with st
 setup/test/zsh-check.sh             # zsh/functions.zsh and .zshrc
 setup/test/vm-check.sh              # vm-share against libvirt's test driver
 setup/test/apt-mirror-check.sh      # update-mirrors on TUXEDO OS style apt sources in an Ubuntu container (needs Docker)
+setup/test/apt-upgrade-check.sh     # doupgrade on apt while other processes hold apt's lock, in an Ubuntu container (needs Docker)
 setup/test/mac-files-check.sh       # Brewfile, plists, LinearMouse and Ghostty configs, shellcheck
 vscode/test.sh                      # the editor setup
 ```

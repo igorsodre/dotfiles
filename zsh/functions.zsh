@@ -116,6 +116,29 @@ function update-mirrors-eos { install-ranked-mirrors /etc/pacman.d/endeavouros-m
 function update-all-mirrors { update-mirrors && update-mirrors-eos && paru -Syyu }
 
 # Updates the system packages and the tools this repo installs.
+# apt-get fails at once while another process holds its lists lock, and deleting the lock file lets two apt runs
+# write the package lists together. PackageKit (used by Discover) starts again by D-Bus when it is needed.
+apt-wait-for-locks() {
+	(( $+commands[fuser] )) || return 0
+	local -a locks=(/var/lib/apt/lists/lock /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock)
+	local -a pids
+	local name i
+	for (( i = 0; i < 60; i++ )); do
+		pids=(${=${"$(sudo fuser $locks 2>/dev/null)"//[^0-9 ]/}})
+		(( ${#pids} )) || return 0
+		name="$(ps -o comm= -p $pids[1])"
+		if [[ $name == packagekitd ]]; then
+			print "PackageKit holds apt's lock, so it is stopped"
+			sudo systemctl stop packagekit
+			continue
+		fi
+		(( i )) || print "Waiting for $name (pid $pids[1]) to let go of apt's lock"
+		sleep 5
+	done
+	print -u2 "$name (pid $pids[1]) still holds apt's lock after 5 minutes. If it is stuck, run: sudo kill $pids[1]. Deleting the lock file does not stop it."
+	return 1
+}
+
 doupgrade() {
 	if [[ $OSTYPE == darwin* ]]; then
 		brew update && brew upgrade && brew cleanup
@@ -128,7 +151,9 @@ doupgrade() {
 	elif (( $+commands[pacman] )); then
 		sudo pacman -Syu
 	elif (( $+commands[apt-get] )); then
-		sudo apt-get update && sudo apt-get full-upgrade && sudo apt-get autoremove
+		local apt=apt-get
+		(( $+commands[apt-fast] )) && apt=apt-fast
+		apt-wait-for-locks && sudo apt-get update && sudo $apt upgrade --with-new-pkgs -y && sudo apt-get autoremove -y
 	elif (( $+commands[dnf] )); then
 		sudo dnf upgrade --refresh
 	elif (( $+commands[zypper] )); then
