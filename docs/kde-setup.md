@@ -6,10 +6,10 @@
 - application style Kvantum with the Orchis-dark Kvantum theme;
 - window decoration Orchis-dark_Nvidia, icons Magna-Dark-Icons, cursor Adwaita, splash Sweet-Mars;
 - task switcher "Thumbnail Grid", no hot corner for Overview;
-- keyboard layout: in a terminal, setup asks whether the key to the right of L says Ç, and picks Portuguese (Brazil) for yes or English (US, intl., AltGr dead keys) for no; without a terminal it keeps the layout chosen when the system was installed; `--keyboard` overrides both;
+- keyboard layout: in a terminal, setup asks whether the key to the right of L says Ç, and picks Portuguese (Brazil) for yes or English (US, intl., AltGr dead keys) for no; Enter answers yes when the system layout (from `localectl`) is Brazilian and no otherwise; without a terminal it uses the system layout, or Brazilian when none is set; `--keyboard` overrides both;
 - Caps Lock as Escape, key repeat delay 200 ms and rate 40/s;
 - default apps: VS Code for text, Markdown, JSON and YAML; Firefox for web links, HTML and FLAC; nomacs for images; Haruna for video and other audio; Okular for PDF;
-- the Plasma Wayland session, which SDDM opens at the next login (the packages step);
+- the Plasma Wayland session, which SDDM opens at the next login when the last session was X11 or none (the packages step);
 - start with an empty session, desktop and lock screen wallpapers;
 - the screen locks after 300 minutes idle, and the password is needed from 30 s after the lock;
 - on mains power: dim after 10 minutes, screen off after 30 minutes, sleep after 7 hours;

@@ -375,10 +375,14 @@ sddm_wayland_session() {
 		[[ -f "$file" ]] && { session="$file"; break; }
 	done
 	[[ -n "$session" ]] || { warn "no Plasma Wayland session file in /usr/share/wayland-sessions"; return 1; }
-	last="$(as_root_read sed -n 's/^Session=//p' "$state" 2>/dev/null)" || last=""
+	if [[ "$DRY_RUN" == 1 && "$(id -u)" != 0 ]] && ! "$SUDO" -n true 2>/dev/null; then
+		info "dry run without root: SDDM's state file was not read"
+		return 0
+	fi
+	last="$(as_root_read sed -n 's/^Session=//p' "$state" 2>/dev/null | tail -n 1)" || last=""
 	if [[ -n "$last" && "$last" != */xsessions/* ]]; then info "ok: SDDM opens $last"; return 0; fi
 	info "SDDM opens the Plasma Wayland session from the next login"
-	if [[ -n "$last" ]]; then
+	if as_root_read grep -q '^Session=' "$state" 2>/dev/null; then
 		as_root sed -i "s#^Session=.*#Session=$session#" "$state"
 	elif as_root_read grep -q '^\[Last\]' "$state" 2>/dev/null; then
 		as_root sed -i "/^\[Last\]/a Session=$session" "$state"

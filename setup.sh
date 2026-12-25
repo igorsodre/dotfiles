@@ -125,8 +125,19 @@ for name in ${ONLY//,/ } ${SKIP//,/ }; do
 	[[ " $ALL_STEPS " == *" $name "* ]] || { echo "Unknown step: $name (see ./setup.sh --list)" >&2; exit 1; }
 done
 
-if [[ -n "$KEYBOARD" && ! "$KEYBOARD" =~ ^[a-z]+(\([a-z0-9_-]+\))?$ ]]; then
-	echo "--keyboard needs a layout such as br or us(altgr-intl)" >&2
+# xkb's lists of layouts and variants, when this system has them; evdev.extras.xml holds the less common ones.
+known_keyboard() {
+	local rules=/usr/share/X11/xkb/rules/evdev.lst extras=/usr/share/X11/xkb/rules/evdev.extras.xml layout="${1%%(*}" variant=""
+	[[ "$1" == *"("* ]] && { variant="${1#*(}"; variant="${variant%)}"; }
+	[[ -f "$rules" ]] || return 0
+	if sed -n '/^! layout/,/^$/p' "$rules" | awk -v want="$layout" '$1 == want { found = 1 } END { exit !found }'; then
+		[[ -z "$variant" ]] && return 0
+		sed -n '/^! variant/,/^$/p' "$rules" | awk -v want="$variant" -v layout="$layout:" '$1 == want && $2 == layout { found = 1 } END { exit !found }' && return 0
+	fi
+	[[ -f "$extras" ]] && grep -qF "<name>$layout</name>" "$extras" && { [[ -z "$variant" ]] || grep -qF "<name>$variant</name>" "$extras"; }
+}
+if [[ -n "$KEYBOARD" ]] && { [[ ! "$KEYBOARD" =~ ^[a-z]+(\([A-Za-z0-9_-]+\))?$ ]] || ! known_keyboard "$KEYBOARD"; }; then
+	echo "--keyboard needs an xkb layout such as br or 'us(altgr-intl)'" >&2
 	exit 1
 fi
 if [[ "$COMMAND" == steps && "$OS" == linux && -z "$KEYBOARD" && " $(selected_steps | tr '\n' ' ') " == *" kde-look "* ]] && is_plasma; then

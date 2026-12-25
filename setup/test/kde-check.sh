@@ -18,7 +18,7 @@ stub() {
 	printf '#!/bin/sh\necho "%s $*" >> "%s"\n%s\n' "$1" "$CALLS" "${2:-}" > "$STUBS/$1"
 	chmod +x "$STUBS/$1"
 }
-# Stub calls that only read: the D-Bus probes and the sudo password check.
+# Stub calls that only read: localectl, the D-Bus probes and the sudo password check.
 writes() { grep -vE '^(localectl|qdbus6 org[.]kde|sudo -|dbus-send .*(NameHasOwner|KGlobalAccel[.]shortcut |getComponent))' "$CALLS" 2>/dev/null; }
 stub localectl 'echo "   X11 Layout: br"'
 stub sudo 'while [ "${1#-}" != "$1" ]; do shift; done; [ $# -gt 0 ] && exec "$@"; exit 0'
@@ -53,11 +53,12 @@ chmod +x "$STUBS/dbus-send"
 run_setup() {
 	env -i PATH="$STUBS:/usr/bin:/bin" HOME="$WORK/home" USER="$USER" TERM=dumb \
 		XDG_CONFIG_HOME="$WORK/home/.config" XDG_DATA_HOME="$WORK/home/.local/share" XDG_CACHE_HOME="$WORK/home/.cache" \
-		FORCE_PLASMA=1 WAYLAND_DISPLAY=kde-check PLASMA_CHANGEICONS="$STUBS/plasma-changeicons" \
+		FORCE_PLASMA=1 WAYLAND_DISPLAY=kde-check DESKTOP_DIRS="${DESKTOP_DIRS:-$WORK/apps}" PLASMA_CHANGEICONS="$STUBS/plasma-changeicons" \
 		bash "$REPO_DIR/setup.sh" --only kde-look,kde-panel "$@" < /dev/null
 }
 
-mkdir -p "$WORK/home/.cache/dotfiles" "$WORK/home/Pictures/Wallpapers"
+mkdir -p "$WORK/home/.cache/dotfiles" "$WORK/home/Pictures/Wallpapers" "$WORK/apps"
+touch "$WORK/apps/firefox.desktop"
 ln -s "$CACHE" "$WORK/home/.cache/dotfiles/themes"
 touch "$WORK/home/Pictures/Wallpapers/fantasy_30.jpg"
 
@@ -83,7 +84,7 @@ check "splash installed" '[[ -f "$D/plasma/look-and-feel/Sweet-Mars/metadata.jso
 check "Plasma style has its colours and icons" '[[ -f "$D/plasma/desktoptheme/Orchis-dark/colors" && -d "$D/plasma/desktoptheme/Orchis-dark/icons" ]]'
 check "global theme, colours and cursor applied" '[[ "$(read_kde kdeglobals KDE LookAndFeelPackage)/$(read_kde kdeglobals General ColorScheme)/$(read_kde kcminputrc Mouse cursorTheme)" == com.github.vinceliuice.Orchis-dark/OrchisDark/Adwaita ]]'
 check "Caps Lock is Escape" '[[ "$(read_kde kxkbrc Layout Options)" == caps:escape ]]'
-check "the installed keyboard layout, br, with no variant" '[[ "$(read_kde kxkbrc Layout LayoutList)" == br && -z "$(read_kde kxkbrc Layout VariantList)" ]]'
+check "br layout with no variant" '[[ "$(read_kde kxkbrc Layout LayoutList)" == br && -z "$(read_kde kxkbrc Layout VariantList)" ]]'
 default_app() { XDG_CONFIG_HOME="$C" kreadconfig6 --file mimeapps.list --group "Default Applications" --key "$1"; }
 check "text opens in VS Code, PDF in Okular" '[[ "$(default_app text/plain) $(default_app application/pdf)" == "code.desktop; okularApplication_pdf.desktop;" ]]'
 check "HTML, links and FLAC open in Firefox" '[[ "$(default_app text/html) $(default_app x-scheme-handler/https) $(default_app audio/flac)" == "firefox.desktop; firefox.desktop; firefox.desktop;" ]]'
@@ -138,7 +139,24 @@ run_setup > "$WORK/run6.log" 2>&1
 check "back to br clears the variant" '[[ "$(read_kde kxkbrc Layout LayoutList)" == br && -z "$(read_kde kxkbrc Layout VariantList)" ]]'
 run_setup --keyboard 'us;rm' > "$WORK/bad-keyboard.log" 2>&1
 bad_keyboard=$?
-check "--keyboard rejects a value that is not a layout" '[[ $bad_keyboard == 1 ]] && grep -q "needs a layout" "$WORK/bad-keyboard.log"'
+check "--keyboard rejects a value that is not a layout" '[[ $bad_keyboard == 1 ]] && grep -q "needs an xkb layout" "$WORK/bad-keyboard.log"'
+
+if [[ -f /usr/share/X11/xkb/rules/evdev.lst ]]; then
+	run_setup --keyboard 'de(T3)' > "$WORK/variant-keyboard.log" 2>&1
+	check "--keyboard takes a variant with capitals" '[[ "$(read_kde kxkbrc Layout LayoutList) $(read_kde kxkbrc Layout VariantList)" == "de T3" ]]'
+	run_setup --keyboard 'xx(yy)' > "$WORK/unknown-keyboard.log" 2>&1
+	unknown_keyboard=$?
+	check "--keyboard rejects a layout xkb does not list" '[[ $unknown_keyboard == 1 ]]'
+	run_setup --keyboard 'us(T3)' > "$WORK/unknown-variant.log" 2>&1
+	unknown_variant=$?
+	check "--keyboard rejects a variant the layout does not have" '[[ $unknown_variant == 1 ]]'
+	run_setup --keyboard 'de(neo_qwertz)' > "$WORK/extra-keyboard.log" 2>&1
+	check "--keyboard takes a less common layout from evdev.extras.xml" '[[ "$(read_kde kxkbrc Layout VariantList)" == neo_qwertz ]]'
+fi
+mkdir -p "$WORK/fedora-apps"
+touch "$WORK/fedora-apps/org.mozilla.firefox.desktop"
+DESKTOP_DIRS="$WORK/fedora-apps" run_setup > "$WORK/fedora-firefox.log" 2>&1
+check "links open in the Firefox menu file this system has" '[[ "$(default_app x-scheme-handler/https)" == "org.mozilla.firefox.desktop;" ]]'
 
 echo "$FAILS failed"
 [[ $FAILS == 0 ]]

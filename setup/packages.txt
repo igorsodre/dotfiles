@@ -1,7 +1,7 @@
 # group|what|pacman|apt|dnf|zypper
 # A cell holds package names, "-" (none), aur:<name>, flatpak:<id> or fn:<function in setup/steps/linux.sh>.
 # <name>/mise:<tool>, <name>/uv:<package> or <name>/flatpak:<id> installs it with mise, uv or Flatpak when this system has no package <name> or it fails to install.
-# Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo on TUXEDO laptops or with --tuxedo; work only with --work; snap only with --snap. In the remove group, the installed packages of a cell are removed together, and only when no other installed package needs them.
+# Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo on TUXEDO laptops or with --tuxedo; work only with --work; snap only with --snap. In the remove group, the installed packages of a cell are removed together, and only when no other installed package needs them; pacman and dnf also remove the dependencies nothing else uses.
 base|git|git|git|git|git
 base|curl|curl|curl|curl|curl
 base|wget|wget|wget|wget|wget
@@ -66,8 +66,8 @@ tuxedo|tuxedo|fn:install_tuxedo|fn:install_tuxedo|fn:install_tuxedo|fn:install_t
 remove|KCalc, replaced by Qalculate!|kcalc|kcalc|kcalc|kcalc
 remove|Kate and KWrite|kate|kwrite kate|kate-krunner-plugin kate-plugins kwrite kate|kate-plugins kwrite kate
 remove|Gwenview, replaced by nomacs|gwenview|gwenview|gwenview gwenview-libs|gwenview
-remove|VLC, replaced by Haruna|vlc|vlc|vlc|vlc vlc-qt vlc-plugins-desktop
-remove|the VLC command and its windows|-|vlc-plugin-skins2 vlc-plugin-qt vlc-bin|-|vlc-noX
+remove|VLC, replaced by Haruna|vlc|vlc|vlc|vlc vlc-qt
+remove|the VLC command and its Qt and skins interfaces|-|vlc-plugin-skins2 vlc-plugin-qt vlc-bin|-|-
 remove|the Plasma X11 session|-|plasma-session-x11|plasma-workspace-x11|-
 remove|EndeavourOS welcome, quick start, apps info and log tool|welcome eos-quickstart eos-apps-info eos-log-tool|-|-|-
 remove|reflector-simple, replaced by rate-mirrors|reflector-simple|-|-|-

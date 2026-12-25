@@ -139,7 +139,7 @@ kset() {
 	: > "$RUN_DIR/kde-changed"
 }
 
-# The layout chosen when the system was installed, such as br or us(altgr-intl); br when none is set.
+# The system layout localectl reports, such as br or us(altgr-intl); br when it reports none.
 installed_keyboard() {
 	local status layout variant
 	status="$(localectl status 2>/dev/null)"
@@ -163,11 +163,24 @@ choose_keyboard() {
 	esac
 }
 
+# Distros name some menu files differently, such as firefox.desktop and Fedora's org.mozilla.firefox.desktop.
+desktop_id() {
+	local dirs dir id list
+	dirs="${DESKTOP_DIRS:-${XDG_DATA_HOME:-$HOME/.local/share}/applications:$HOME/.local/share/flatpak/exports/share/applications:/var/lib/flatpak/exports/share/applications:/var/lib/snapd/desktop/applications:/usr/local/share/applications:/usr/share/applications}"
+	IFS=: read -ra list <<< "$dirs"
+	for id in "$@"; do
+		for dir in "${list[@]}"; do
+			[[ -f "$dir/$id" ]] && { echo "$id"; return 0; }
+		done
+	done
+	echo "$1"
+}
+
 kde_settings() {
 	kset kwinrc TabBox LayoutName thumbnail_grid
 	kset kwinrc TabBox HighlightWindows false
 	kset kwinrc Effect-overview BorderActivate 9
-	local layout="${KEYBOARD:-$(installed_keyboard)}" variant="" mime
+	local layout="${KEYBOARD:-$(installed_keyboard)}" variant="" mime firefox
 	if [[ "$layout" == *"("*")" ]]; then
 		variant="${layout#*(}"
 		variant="${variant%)}"
@@ -186,8 +199,9 @@ kde_settings() {
 	for mime in text/plain text/markdown text/x-shellscript application/json application/x-yaml application/xml; do
 		kset mimeapps.list "Default Applications" "$mime" "code.desktop;"
 	done
+	firefox="$(desktop_id firefox.desktop org.mozilla.firefox.desktop firefox-esr.desktop firefox_firefox.desktop)"
 	for mime in text/html application/xhtml+xml x-scheme-handler/http x-scheme-handler/https audio/flac audio/x-flac; do
-		kset mimeapps.list "Default Applications" "$mime" "firefox.desktop;"
+		kset mimeapps.list "Default Applications" "$mime" "$firefox;"
 	done
 	for mime in image/png image/jpeg image/gif image/webp image/bmp image/tiff image/avif image/heif; do
 		kset mimeapps.list "Default Applications" "$mime" "org.nomacs.ImageLounge.desktop;"

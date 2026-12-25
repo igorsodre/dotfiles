@@ -62,7 +62,16 @@ native_available() {
 	esac
 }
 
-# Succeeds when removing the packages together would remove no other package.
+# The package by this exact name, not another package that provides the name.
+native_installed_named() {
+	case "$PACKAGE_MANAGER" in
+		pacman) [[ "$(pacman -Qq "$1" 2>/dev/null)" == "$1" ]] ;;
+		apt) native_installed_exactly "$1" ;;
+		dnf | zypper) rpm -q "$1" >/dev/null 2>&1 ;;
+	esac
+}
+
+# Succeeds when no other installed package depends on the packages.
 native_removable() {
 	case "$PACKAGE_MANAGER" in
 		pacman) pacman -Rp "$@" >/dev/null 2>&1 ;;
@@ -86,7 +95,7 @@ remove_cells() {
 	for cell in "$@"; do
 		names=()
 		for name in $cell; do
-			[[ "$name" == - ]] || ! native_installed_exactly "$name" || names+=("$name")
+			[[ "$name" == - ]] || ! native_installed_named "$name" || names+=("$name")
 		done
 		[[ ${#names[@]} == 0 ]] && continue
 		if native_removable "${names[@]}"; then
