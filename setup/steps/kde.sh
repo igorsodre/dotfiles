@@ -152,6 +152,14 @@ kde_settings() {
 	kset kcminputrc Keyboard NumLock 0
 	kset ksmserverrc General loginMode emptySession
 	kset kscreenlockerrc Daemon LockGrace 30
+	# kscreenlocker counts Timeout in minutes and powerdevil counts its timeouts in seconds.
+	kset kscreenlockerrc Daemon Timeout 300
+	kset powerdevilrc AC/Display DimDisplayIdleTimeoutSec 600
+	kset powerdevilrc AC/Display TurnOffDisplayIdleTimeoutSec 1800
+	kset powerdevilrc AC/SuspendAndShutdown AutoSuspendIdleTimeoutSec 25200
+	kset powerdevilrc Battery/Display DimDisplayIdleTimeoutSec 540
+	kset powerdevilrc Battery/Display TurnOffDisplayIdleTimeoutSec 600
+	kset powerdevilrc Battery/SuspendAndShutdown AutoSuspendIdleTimeoutSec 1800
 	kset kscreenlockerrc Greeter/Wallpaper/org.kde.image/General Image "$HOME/Pictures/Wallpapers/$LOCK_WALLPAPER"
 	kset kscreenlockerrc Greeter/Wallpaper/org.kde.image/General PreviewImage "$HOME/Pictures/Wallpapers/$LOCK_WALLPAPER"
 }

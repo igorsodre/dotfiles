@@ -88,7 +88,11 @@ check "overview on the top-left corner" '[[ "$(read_kde kwinrc Effect-overview B
 check "window decoration selected" '[[ "$(read_kde kwinrc org.kde.kdecoration2 theme)" == __aurorae__svg__Orchis-dark_Nvidia ]]'
 check "Kvantum widget style" '[[ "$(read_kde kdeglobals KDE widgetStyle)" == kvantum-dark ]]'
 check "Sweet-Mars splash" '[[ "$(read_kde ksplashrc KSplash Theme)" == Sweet-Mars ]]'
-check "lock after 30 seconds" '[[ "$(read_kde kscreenlockerrc Daemon LockGrace)" == 30 ]]'
+check "the password is needed from 30 seconds after the lock" '[[ "$(read_kde kscreenlockerrc Daemon LockGrace)" == 30 ]]'
+check "the screen locks after 300 minutes idle" '[[ "$(read_kde kscreenlockerrc Daemon Timeout)" == 300 ]]'
+power() { XDG_CONFIG_HOME="$C" kreadconfig6 --file powerdevilrc --group "$1" --group "$2" --key "$3"; }
+check "on mains power: dim at 10 min, screen off at 30 min, sleep at 7 h" '[[ "$(power AC Display DimDisplayIdleTimeoutSec) $(power AC Display TurnOffDisplayIdleTimeoutSec) $(power AC SuspendAndShutdown AutoSuspendIdleTimeoutSec)" == "600 1800 25200" ]]'
+check "on battery: dim at 9 min, screen off at 10 min, sleep at 30 min" '[[ "$(power Battery Display DimDisplayIdleTimeoutSec) $(power Battery Display TurnOffDisplayIdleTimeoutSec) $(power Battery SuspendAndShutdown AutoSuspendIdleTimeoutSec)" == "540 600 1800" ]]'
 check "Spectacle region capture on Print" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group org.kde.spectacle.desktop --key RectangularRegionScreenShot)" == Print ]]'
 check "KRunner on Alt+F2, also in the running shortcut service" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group org.kde.krunner.desktop --key _launch)" == Alt+F2 ]] && grep -qF "setForeignShortcut array:string:org.kde.krunner.desktop,_launch,dotfiles,_launch array:int32:150994993" "$CALLS"'
 check "Klipper gives up Meta+V in the running shortcut service" 'grep -qF "array:string:plasmashell,show-on-mouse-pos,dotfiles,show-on-mouse-pos array:int32:" "$CALLS"'

@@ -7,7 +7,10 @@
 - window decoration Orchis-dark_Nvidia, icons Magna-Dark-Icons, cursor Adwaita, splash Sweet-Mars;
 - task switcher "Thumbnail Grid", no hot corner for Overview;
 - keyboard layout Portuguese (Brazil), Caps Lock as Escape, key repeat delay 200 ms and rate 40/s;
-- start with an empty session, lock screen grace period 30 s, desktop and lock screen wallpapers;
+- start with an empty session, desktop and lock screen wallpapers;
+- the screen locks after 300 minutes idle, and the password is needed from 30 s after the lock;
+- on mains power: dim after 10 minutes, screen off after 30 minutes, sleep after 7 hours;
+- on battery: dim after 9 minutes, screen off after 10 minutes, sleep after 30 minutes;
 - global shortcuts: CopyQ on Meta+V, Spectacle region capture on Print, KRunner on Alt+F2, and the others in `setup/steps/kde.sh`;
 - Konsole: the Sodre profile with the MonaLisa colours and its background picture;
 - the bottom panel, built once by `setup/kde/panel.js` after you log in to Plasma.
