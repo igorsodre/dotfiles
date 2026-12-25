@@ -62,6 +62,41 @@ native_available() {
 	esac
 }
 
+# Succeeds when removing the package would remove no other package.
+native_removable() {
+	case "$PACKAGE_MANAGER" in
+		pacman) pacman -Rp "$1" >/dev/null 2>&1 ;;
+		apt) dpkg --dry-run --remove "$1" >/dev/null 2>&1 ;;
+		dnf | zypper) rpm -e --test "$1" >/dev/null 2>&1 ;;
+	esac
+}
+
+native_remove() {
+	case "$PACKAGE_MANAGER" in
+		pacman) as_root pacman -Rns --noconfirm "$1" ;;
+		apt) as_root env DEBIAN_FRONTEND=noninteractive apt-get remove -y "$1" ;;
+		dnf) as_root dnf remove -y "$1" ;;
+		zypper) as_root zypper --non-interactive remove "$1" ;;
+	esac
+}
+
+# remove_cells <cells...>: removes each installed package that no other installed package needs; keeps and names the others.
+remove_cells() {
+	local cell name status=0
+	for cell in "$@"; do
+		for name in $cell; do
+			[[ "$name" == - ]] && continue
+			native_installed_exactly "$name" || continue
+			if native_removable "$name"; then
+				native_remove "$name" || { warn "could not remove $name"; status=1; }
+			else
+				warn "$name stays installed, because another installed package needs it"
+			fi
+		done
+	done
+	return $status
+}
+
 # install_native <names...>: installs the missing ones; when the batch fails, retries one by one and names the failures.
 install_native() {
 	local name missing=() broken=()

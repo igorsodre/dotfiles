@@ -1,7 +1,7 @@
 # group|what|pacman|apt|dnf|zypper
 # A cell holds package names, "-" (none), aur:<name>, flatpak:<id> or fn:<function in setup/steps/linux.sh>.
 # <name>/mise:<tool>, <name>/uv:<package> or <name>/flatpak:<id> installs it with mise, uv or Flatpak when this system has no package <name> or it fails to install.
-# Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo on TUXEDO laptops or with --tuxedo; work only with --work; snap only with --snap.
+# Groups: base and dev always; desktop on a graphical session; kde with Plasma; tuxedo on TUXEDO laptops or with --tuxedo; work only with --work; snap only with --snap. Packages in the remove group are removed when installed and no other installed package needs them.
 base|git|git|git|git|git
 base|curl|curl|curl|curl|curl
 base|wget|wget|wget|wget|wget
@@ -52,10 +52,17 @@ desktop|discord|discord|flatpak:com.discordapp.Discord|flatpak:com.discordapp.Di
 work|slack|aur:slack-desktop|flatpak:com.slack.Slack|flatpak:com.slack.Slack|flatpak:com.slack.Slack
 desktop|qbittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent
 desktop|gimp|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP
+desktop|calculator|qalculate-qt|qalculate-qt/flatpak:io.github.Qalculate.qalculate-qt|qalculate-qt|qalculate-qt
 desktop|vlc|vlc/flatpak:org.videolan.VLC|vlc/flatpak:org.videolan.VLC|vlc/flatpak:org.videolan.VLC|vlc/flatpak:org.videolan.VLC
 desktop|copyq|copyq|copyq|copyq|flatpak:com.github.hluk.copyq
 kde|kvantum|kvantum|qt6-style-kvantum|kvantum|kvantum-qt6 kvantum-manager
 kde|ssh passphrase dialog|ksshaskpass|ksshaskpass|ksshaskpass|ksshaskpass6
 kde|konsole|konsole|konsole|konsole|konsole
+kde|okular|okular|okular|okular|okular
 snap|snapd|aur:snapd|fn:apt_snapd|snapd|-
 tuxedo|tuxedo|fn:install_tuxedo|fn:install_tuxedo|fn:install_tuxedo|fn:install_tuxedo
+remove|KCalc, replaced by Qalculate!|kcalc|kcalc|kcalc|kcalc
+remove|Kate|kate|kate|kate|kate
+remove|EndeavourOS welcome, quick start, apps info and log tool|welcome eos-quickstart eos-apps-info eos-log-tool|-|-|-
+remove|reflector-simple, replaced by rate-mirrors|reflector-simple|-|-|-
+remove|xterm|xterm|xterm|xterm|xterm

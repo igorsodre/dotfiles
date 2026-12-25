@@ -197,6 +197,9 @@ step_packages() {
 	cells=()
 	while IFS= read -r cell; do cells+=("$cell"); done < <(packages_for $groups)
 	part install_cells "${cells[@]}"
+	cells=()
+	while IFS= read -r cell; do cells+=("$cell"); done < <(packages_for remove)
+	part remove_cells "${cells[@]}"
 	return $failed
 }
 

@@ -80,6 +80,20 @@ check "a missing package with an alternative comes from mise or uv" '[[ $alt1 ==
 check "a second run leaves the alternatives as they are" '[[ $alt2 == 0 ]] && ! grep -E "^  \+ (mise use|uv tool install)" /out/alt2.log && grep "(no system package)" /out/alt2.log | grep "mise:lazygit" | grep -q "uv:ranger-fm" || { grep -E "mise|uv tool|no system package" /out/alt2.log | head; false; }'
 sed -i '/^dev|alt-/d' /home/tester/dotfiles/setup/packages.txt
 
+# The remove group removes a package nothing needs, and keeps one that others need.
+if command -v pacman >/dev/null; then pacman -S --noconfirm --needed bc >/dev/null; libc=glibc
+elif command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bc >/dev/null; libc=libc6
+elif command -v dnf >/dev/null; then dnf install -y -q bc >/dev/null; libc=glibc
+else zypper --non-interactive -q install bc >/dev/null; libc=glibc; fi
+printf 'remove|test-free|bc|bc|bc|bc\nremove|test-needed|glibc|libc6|glibc|glibc\n' >> /home/tester/dotfiles/setup/packages.txt
+as_tester ./setup.sh --only packages > /out/rm1.log 2>&1
+rm1=$?
+as_tester ./setup.sh --only packages > /out/rm2.log 2>&1
+rm2=$?
+check "the remove group removes a package nothing needs and keeps a needed one" '[[ $rm1 == 0 ]] && ! command -v bc >/dev/null && grep -q "$libc stays installed" /out/rm1.log || { grep -E "bc|stays|remove" /out/rm1.log | head; false; }'
+check "a second run removes nothing" '[[ $rm2 == 0 ]] && ! grep -E "^  \+ .*(pacman -Rns|apt-get remove|dnf remove|zypper --non-interactive remove)" /out/rm2.log'
+sed -i '/^remove|test-/d' /home/tester/dotfiles/setup/packages.txt
+
 if command -v apt-get >/dev/null; then
 	# dpkg -s also succeeds for a removed package.
 	installed_deb() { [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" == "install ok installed" ]]; }
