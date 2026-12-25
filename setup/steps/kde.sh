@@ -139,11 +139,42 @@ kset() {
 	: > "$RUN_DIR/kde-changed"
 }
 
+# The layout chosen when the system was installed, such as br or us(altgr-intl); br when none is set.
+installed_keyboard() {
+	local status layout variant
+	status="$(localectl status 2>/dev/null)"
+	layout="$(sed -n 's/^ *X11 Layout: //p' <<< "$status" | cut -d, -f1)"
+	variant="$(sed -n 's/^ *X11 Variant: //p' <<< "$status" | cut -d, -f1)"
+	if [[ -z "$layout" ]]; then echo br
+	elif [[ -n "$variant" ]]; then echo "$layout($variant)"
+	else echo "$layout"; fi
+}
+
+# Software cannot read what is printed on the keys, so a run in a terminal asks.
+choose_keyboard() {
+	local installed default answer
+	installed="$(installed_keyboard)"
+	if [[ ! -t 0 || ! -t 2 ]]; then echo "$installed"; return; fi
+	if [[ "$installed" == br* ]]; then default=y; else default=n; fi
+	read -r -p "Keyboard: does the key to the right of L say Ç? y = Brazilian, n = US international with AltGr accents [Enter: $default] " answer
+	case "${answer:-$default}" in
+		[yYsS]*) echo br ;;
+		*) echo "us(altgr-intl)" ;;
+	esac
+}
+
 kde_settings() {
 	kset kwinrc TabBox LayoutName thumbnail_grid
 	kset kwinrc TabBox HighlightWindows false
 	kset kwinrc Effect-overview BorderActivate 9
-	kset kxkbrc Layout LayoutList br
+	local layout="${KEYBOARD:-$(installed_keyboard)}" variant="" mime
+	if [[ "$layout" == *"("*")" ]]; then
+		variant="${layout#*(}"
+		variant="${variant%)}"
+		layout="${layout%%(*}"
+	fi
+	kset kxkbrc Layout LayoutList "$layout"
+	kset kxkbrc Layout VariantList "$variant"
 	kset kxkbrc Layout Use true
 	kset kxkbrc Layout Options caps:escape
 	kset kxkbrc Layout ResetOldOptions true
@@ -152,6 +183,19 @@ kde_settings() {
 	kset kcminputrc Keyboard NumLock 0
 	kset ksmserverrc General loginMode emptySession
 	kset kscreenlockerrc Daemon LockGrace 30
+	for mime in text/plain text/markdown text/x-shellscript application/json application/x-yaml application/xml; do
+		kset mimeapps.list "Default Applications" "$mime" "code.desktop;"
+	done
+	for mime in text/html application/xhtml+xml x-scheme-handler/http x-scheme-handler/https audio/flac audio/x-flac; do
+		kset mimeapps.list "Default Applications" "$mime" "firefox.desktop;"
+	done
+	for mime in image/png image/jpeg image/gif image/webp image/bmp image/tiff image/avif image/heif; do
+		kset mimeapps.list "Default Applications" "$mime" "org.nomacs.ImageLounge.desktop;"
+	done
+	for mime in video/mp4 video/x-matroska video/webm video/quicktime video/x-msvideo video/mpeg video/ogg application/x-matroska audio/mpeg audio/mp4 audio/ogg audio/x-wav audio/aac audio/opus; do
+		kset mimeapps.list "Default Applications" "$mime" "org.kde.haruna.desktop;"
+	done
+	kset mimeapps.list "Default Applications" application/pdf "okularApplication_pdf.desktop;"
 	# kscreenlocker counts Timeout in minutes and powerdevil counts its timeouts in seconds.
 	kset kscreenlockerrc Daemon Timeout 300
 	kset powerdevilrc AC/Display DimDisplayIdleTimeoutSec 600

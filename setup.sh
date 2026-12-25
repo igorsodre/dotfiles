@@ -9,6 +9,7 @@
 #   ./setup.sh --tuxedo           install the TUXEDO laptop drivers here too; TUXEDO laptops get them without it
 #   ./setup.sh --no-tuxedo        skip the TUXEDO drivers on a TUXEDO laptop
 #   ./setup.sh --work             also install the work apps (Slack)
+#   ./setup.sh --keyboard 'us(altgr-intl)'  use this keyboard layout instead of asking (br, 'us(altgr-intl)', ...)
 #   ./setup.sh --snap             also install snapd (Linux, not openSUSE)
 #   ./setup.sh cleanup            remove leftovers of earlier setups, after asking
 #   ./setup.sh vm-share <vm>      share ~/Shared with a libvirt VM through virtiofs
@@ -45,6 +46,7 @@ DARWIN_STEPS="homebrew brewfile devtools asdf-migrate shell git editor mac-apps 
 WITH_TUXEDO=auto
 WITH_WORK=0
 WITH_SNAP=0
+KEYBOARD=""
 FORCE_DESKTOP="${FORCE_DESKTOP:-0}"
 ONLY=""
 SKIP=""
@@ -70,6 +72,8 @@ while [[ $# -gt 0 ]]; do
 		--no-tuxedo) WITH_TUXEDO=0 ;;
 		--work) WITH_WORK=1 ;;
 		--snap) WITH_SNAP=1 ;;
+		--keyboard) KEYBOARD="${2:-}"; shift ;;
+		--keyboard=*) KEYBOARD="${1#*=}" ;;
 		-h | --help) usage; exit 0 ;;
 		cleanup | vm-share) COMMAND="$1" ;;
 		-*) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -120,6 +124,14 @@ selected_steps() {
 for name in ${ONLY//,/ } ${SKIP//,/ }; do
 	[[ " $ALL_STEPS " == *" $name "* ]] || { echo "Unknown step: $name (see ./setup.sh --list)" >&2; exit 1; }
 done
+
+if [[ -n "$KEYBOARD" && ! "$KEYBOARD" =~ ^[a-z]+(\([a-z0-9_-]+\))?$ ]]; then
+	echo "--keyboard needs a layout such as br or us(altgr-intl)" >&2
+	exit 1
+fi
+if [[ "$COMMAND" == steps && "$OS" == linux && -z "$KEYBOARD" && " $(selected_steps | tr '\n' ' ') " == *" kde-look "* ]] && is_plasma; then
+	KEYBOARD="$(choose_keyboard)"
+fi
 
 make_run_dir
 trap 'stop_sudo; rm -rf "$RUN_DIR"' EXIT

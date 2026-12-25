@@ -19,7 +19,8 @@ stub() {
 	chmod +x "$STUBS/$1"
 }
 # Stub calls that only read: the D-Bus probes and the sudo password check.
-writes() { grep -vE '^(qdbus6 org[.]kde|sudo -|dbus-send .*(NameHasOwner|KGlobalAccel[.]shortcut |getComponent))' "$CALLS" 2>/dev/null; }
+writes() { grep -vE '^(localectl|qdbus6 org[.]kde|sudo -|dbus-send .*(NameHasOwner|KGlobalAccel[.]shortcut |getComponent))' "$CALLS" 2>/dev/null; }
+stub localectl 'echo "   X11 Layout: br"'
 stub sudo 'while [ "${1#-}" != "$1" ]; do shift; done; [ $# -gt 0 ] && exec "$@"; exit 0'
 stub plasma-apply-lookandfeel 'kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage com.github.vinceliuice.Orchis-dark'
 stub plasma-apply-colorscheme 'kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$1"'
@@ -82,7 +83,11 @@ check "splash installed" '[[ -f "$D/plasma/look-and-feel/Sweet-Mars/metadata.jso
 check "Plasma style has its colours and icons" '[[ -f "$D/plasma/desktoptheme/Orchis-dark/colors" && -d "$D/plasma/desktoptheme/Orchis-dark/icons" ]]'
 check "global theme, colours and cursor applied" '[[ "$(read_kde kdeglobals KDE LookAndFeelPackage)/$(read_kde kdeglobals General ColorScheme)/$(read_kde kcminputrc Mouse cursorTheme)" == com.github.vinceliuice.Orchis-dark/OrchisDark/Adwaita ]]'
 check "Caps Lock is Escape" '[[ "$(read_kde kxkbrc Layout Options)" == caps:escape ]]'
-check "Brazilian keyboard layout" '[[ "$(read_kde kxkbrc Layout LayoutList)" == br ]]'
+check "the installed keyboard layout, br, with no variant" '[[ "$(read_kde kxkbrc Layout LayoutList)" == br && -z "$(read_kde kxkbrc Layout VariantList)" ]]'
+default_app() { XDG_CONFIG_HOME="$C" kreadconfig6 --file mimeapps.list --group "Default Applications" --key "$1"; }
+check "text opens in VS Code, PDF in Okular" '[[ "$(default_app text/plain) $(default_app application/pdf)" == "code.desktop; okularApplication_pdf.desktop;" ]]'
+check "HTML, links and FLAC open in Firefox" '[[ "$(default_app text/html) $(default_app x-scheme-handler/https) $(default_app audio/flac)" == "firefox.desktop; firefox.desktop; firefox.desktop;" ]]'
+check "images open in nomacs, video and audio in Haruna" '[[ "$(default_app image/png) $(default_app video/mp4) $(default_app audio/mpeg)" == "org.nomacs.ImageLounge.desktop; org.kde.haruna.desktop; org.kde.haruna.desktop;" ]]'
 check "task switcher thumbnail grid" '[[ "$(read_kde kwinrc TabBox LayoutName)" == thumbnail_grid ]]'
 check "overview on the top-left corner" '[[ "$(read_kde kwinrc Effect-overview BorderActivate)" == 9 ]]'
 check "window decoration selected" '[[ "$(read_kde kwinrc org.kde.kdecoration2 theme)" == __aurorae__svg__Orchis-dark_Nvidia ]]'
@@ -121,6 +126,19 @@ rm -rf "$WORK/home/.config/kglobalshortcutsrc"
 run_setup > "$WORK/run3.log" 2>&1
 run3=$?
 check "a rejected D-Bus call only warns" '[[ $run3 == 0 ]] && grep -q "did not take" "$WORK/run3.log" && [[ "$(read_kde konsolerc "Desktop Entry" DefaultProfile)" == Sodre.profile ]]'
+
+run_setup --keyboard 'us(altgr-intl)' > "$WORK/run4.log" 2>&1
+run4=$?
+check "--keyboard sets the layout and its variant" '[[ $run4 == 0 && "$(read_kde kxkbrc Layout LayoutList) $(read_kde kxkbrc Layout VariantList)" == "us altgr-intl" ]]'
+stub localectl 'printf "   X11 Layout: us\n  X11 Variant: altgr-intl\n"'
+run_setup > "$WORK/run5.log" 2>&1
+check "without --keyboard, the installed layout and variant" '[[ "$(read_kde kxkbrc Layout LayoutList) $(read_kde kxkbrc Layout VariantList)" == "us altgr-intl" ]] && ! grep -qE "^  \+ .*kxkbrc" "$WORK/run5.log"'
+stub localectl 'echo "   X11 Layout: br"'
+run_setup > "$WORK/run6.log" 2>&1
+check "back to br clears the variant" '[[ "$(read_kde kxkbrc Layout LayoutList)" == br && -z "$(read_kde kxkbrc Layout VariantList)" ]]'
+run_setup --keyboard 'us;rm' > "$WORK/bad-keyboard.log" 2>&1
+bad_keyboard=$?
+check "--keyboard rejects a value that is not a layout" '[[ $bad_keyboard == 1 ]] && grep -q "needs a layout" "$WORK/bad-keyboard.log"'
 
 echo "$FAILS failed"
 [[ $FAILS == 0 ]]

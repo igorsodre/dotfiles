@@ -37,6 +37,7 @@ When a step fails, paste the summary into a new Claude Code session.
 ./setup.sh --tuxedo             # install the TUXEDO drivers here too; TUXEDO laptops get them without it
 ./setup.sh --no-tuxedo          # skip the TUXEDO drivers on a TUXEDO laptop
 ./setup.sh --work               # also install the work apps (Slack)
+./setup.sh --keyboard 'us(altgr-intl)'  # use this keyboard layout instead of asking
 ./setup.sh --snap               # also install snapd (not on openSUSE), removing an apt pin that blocks it (TUXEDO OS, Linux Mint)
 ./setup.sh cleanup              # remove old themes, fonts and samba from this PC, after asking
 ./setup.sh vm-share <vm>        # share ~/Shared with a libvirt VM (docs/windows-vm.md)
@@ -47,7 +48,7 @@ When a step fails, paste the summary into a new Claude Code session.
 | step | what it does |
 |---|---|
 | system | sudo timeout, package manager settings, extra repositories (VS Code, Brave, Mozilla), AUR helper on Arch |
-| packages | the packages in `setup/packages.txt` for this distro; a command-line tool the distro lacks comes from mise or uv, and a desktop app from Flathub; removes the apps in its remove group (KCalc, Kate, xterm, EndeavourOS extras) when nothing else needs them |
+| packages | the packages in `setup/packages.txt` for this distro; a command-line tool the distro lacks comes from mise or uv, and a desktop app from Flathub; removes the apps in its remove group (KCalc, Kate, Gwenview, VLC, xterm, the Plasma X11 session, EndeavourOS extras) when nothing else needs them; sets the Plasma Wayland session as the one SDDM opens |
 | homebrew, brewfile | macOS: Homebrew and `setup/Brewfile` |
 | devtools | mise (Node, pnpm, .NET 10, Go, Java from `config/mise/config.toml`), rustup, uv, and their tools |
 | asdf-migrate | checks that mise, uv and rustup provide what asdf had, reinstalls its cargo crates, then removes asdf after asking (versions are not copied) |
