@@ -62,37 +62,38 @@ native_available() {
 	esac
 }
 
-# Succeeds when removing the package would remove no other package.
+# Succeeds when removing the packages together would remove no other package.
 native_removable() {
 	case "$PACKAGE_MANAGER" in
-		pacman) pacman -Rp "$1" >/dev/null 2>&1 ;;
-		apt) dpkg --dry-run --remove "$1" >/dev/null 2>&1 ;;
-		dnf | zypper) rpm -e --test "$1" >/dev/null 2>&1 ;;
+		pacman) pacman -Rp "$@" >/dev/null 2>&1 ;;
+		apt) dpkg --dry-run --remove "$@" >/dev/null 2>&1 ;;
+		dnf | zypper) rpm -e --test "$@" >/dev/null 2>&1 ;;
 	esac
 }
 
 native_remove() {
 	case "$PACKAGE_MANAGER" in
-		pacman) as_root pacman -Rns --noconfirm "$1" ;;
-		apt) as_root env DEBIAN_FRONTEND=noninteractive apt-get remove -y "$1" ;;
-		dnf) as_root dnf remove -y "$1" ;;
-		zypper) as_root zypper --non-interactive remove "$1" ;;
+		pacman) as_root pacman -Rns --noconfirm "$@" ;;
+		apt) as_root env DEBIAN_FRONTEND=noninteractive apt-get remove -y "$@" ;;
+		dnf) as_root dnf remove -y "$@" ;;
+		zypper) as_root zypper --non-interactive remove "$@" ;;
 	esac
 }
 
-# remove_cells <cells...>: removes each installed package that no other installed package needs; keeps and names the others.
+# remove_cells <cells...>: removes the installed packages of each cell together when no other installed package needs them; keeps and names the others.
 remove_cells() {
-	local cell name status=0
+	local cell name names status=0
 	for cell in "$@"; do
+		names=()
 		for name in $cell; do
-			[[ "$name" == - ]] && continue
-			native_installed_exactly "$name" || continue
-			if native_removable "$name"; then
-				native_remove "$name" || { warn "could not remove $name"; status=1; }
-			else
-				warn "$name stays installed, because another installed package needs it"
-			fi
+			[[ "$name" == - ]] || ! native_installed_exactly "$name" || names+=("$name")
 		done
+		[[ ${#names[@]} == 0 ]] && continue
+		if native_removable "${names[@]}"; then
+			native_remove "${names[@]}" || { warn "could not remove ${names[*]}"; status=1; }
+		else
+			warn "${names[*]} stays installed, because another installed package needs it"
+		fi
 	done
 	return $status
 }
@@ -187,6 +188,8 @@ install_cells() {
 		if ! native_install "${fallbacks[@]%%/*}"; then
 			for word in "${fallbacks[@]}"; do native_install "${word%%/*}" || true; done
 		fi
+		# A dry run installed nothing, so it cannot tell which fallbacks would fail.
+		[[ "$DRY_RUN" == 1 ]] && fallbacks=()
 		for word in "${fallbacks[@]}"; do
 			native_installed "${word%%/*}" && continue
 			info "${word%%/*} did not install, so it comes from ${word#*/}"

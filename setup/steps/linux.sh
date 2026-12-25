@@ -354,6 +354,39 @@ woeusb_hint() {
 	note_manual "WoeUSB-ng has no package on this system: install it with pipx install WoeUSB-ng (it needs wxPython), see https://github.com/WoeUSB/WoeUSB-ng#installation"
 }
 
+plasma_wayland_session() {
+	has plasmashell || { info "Plasma is not installed: no login session to set"; return 0; }
+	if [[ "$PACKAGE_MANAGER" == apt ]]; then
+		local name
+		for name in plasma-session-wayland plasma-workspace-wayland; do
+			if native_available "$name"; then install_native "$name" || return; break; fi
+		done
+	fi
+	sddm_wayland_session
+}
+
+as_root_read() { if [[ "$(id -u)" == 0 ]]; then "$@"; else "$SUDO" "$@"; fi; }
+
+# SDDM has no default session setting: it opens the session used last, which it keeps in its state file.
+sddm_wayland_session() {
+	local state=/var/lib/sddm/state.conf session="" file last
+	[[ -d /var/lib/sddm ]] || { info "no SDDM: the login session is left as it is"; return 0; }
+	for file in /usr/share/wayland-sessions/plasma.desktop /usr/share/wayland-sessions/plasmawayland.desktop; do
+		[[ -f "$file" ]] && { session="$file"; break; }
+	done
+	[[ -n "$session" ]] || { warn "no Plasma Wayland session file in /usr/share/wayland-sessions"; return 1; }
+	last="$(as_root_read sed -n 's/^Session=//p' "$state" 2>/dev/null)" || last=""
+	if [[ -n "$last" && "$last" != */xsessions/* ]]; then info "ok: SDDM opens $last"; return 0; fi
+	info "SDDM opens the Plasma Wayland session from the next login"
+	if [[ -n "$last" ]]; then
+		as_root sed -i "s#^Session=.*#Session=$session#" "$state"
+	elif as_root_read grep -q '^\[Last\]' "$state" 2>/dev/null; then
+		as_root sed -i "/^\[Last\]/a Session=$session" "$state"
+	else
+		printf '[Last]\nSession=%s\n' "$session" | as_root tee -a "$state" >/dev/null
+	fi
+}
+
 # The same firmware fields tuxedo-drivers checks in its tuxedo_compatibility_check module.
 tuxedo_hardware() {
 	local field
