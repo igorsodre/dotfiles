@@ -101,7 +101,8 @@ apply_theme() {
 	fi
 	kread kdeglobals General ColorScheme "$COLOR_SCHEME" || run plasma-apply-colorscheme "$COLOR_SCHEME" >/dev/null || status=1
 	kread plasmarc Theme name "$DESKTOP_THEME" || run plasma-apply-desktoptheme "$DESKTOP_THEME" >/dev/null || status=1
-	kread kcminputrc Mouse cursorTheme Adwaita || run plasma-apply-cursortheme Adwaita >/dev/null || status=1
+	# adwaita-cursors 51 marks the theme Hidden, which plasma-apply-cursortheme refuses; Plasma still loads it by name.
+	kset kcminputrc Mouse cursorTheme Adwaita
 	if kread kdeglobals Icons Theme "$ICON_THEME"; then
 		info "ok: icons $ICON_THEME"
 	elif [[ -x "$PLASMA_CHANGEICONS" ]]; then
@@ -240,6 +241,35 @@ DESKTOP
 	else
 		info "CopyQ is not installed, so Meta+V stays with Klipper"
 	fi
+	if has albert; then
+		free_shortcut Ctrl+Space albert-toggle.desktop
+		# Albert's own hotkey cannot work on Wayland, so Plasma's shortcut service runs albert toggle.
+		put_file "$DATA_HOME/applications/albert-toggle.desktop" <<'DESKTOP'
+[Desktop Entry]
+Exec=albert toggle
+Name=Albert toggle
+NoDisplay=true
+StartupNotify=false
+Type=Application
+X-KDE-GlobalAccel-CommandShortcut=true
+DESKTOP
+		kshortcut albert-toggle.desktop _launch Ctrl+Space 67108896
+		if ! grep -qx 'hotkey=' "$CONFIG_HOME/albert/config" 2>/dev/null; then
+			run kwriteconfig6 --file albert/config --group General --key hotkey ""
+		fi
+		# albert toggle only reaches a running Albert; X11 (through XWayland) lets Albert place its own window.
+		[[ -e "$CONFIG_HOME/autostart/albert.desktop" ]] || put_file "$CONFIG_HOME/autostart/albert.desktop" <<'DESKTOP'
+[Desktop Entry]
+Exec=albert --platform xcb
+Icon=albert
+Name=Albert
+StartupNotify=false
+Type=Application
+X-GNOME-Autostart-Delay=3
+DESKTOP
+	else
+		info "Albert is not installed, so Ctrl+Space is left as it is"
+	fi
 	# The numbers are Qt key codes: Shift 0x02000000, Ctrl 0x04000000, Alt 0x08000000 and Meta 0x10000000, plus the key.
 	kshortcut plasmashell clipboard_action "none,Meta+Ctrl+X,Automatic Action Popup Menu"
 	kshortcut plasmashell repeat_action "none,Meta+Ctrl+R,Manually Invoke Action on Current Clipboard"
@@ -255,6 +285,25 @@ DESKTOP
 	kshortcut ksmserver "Halt Without Confirmation" "Ctrl+Alt+Shift+End,none,Shut Down Without Confirmation" 251658257
 	kshortcut kwin "Walk Through Windows of Current Application" "Alt+',Alt+\`${tab}Meta+\`,Walk Through Windows of Current Application" 134217767
 	kshortcut kwin "Walk Through Windows of Current Application (Reverse)" "Alt+\",Alt+~${tab}Meta+~,Walk Through Windows of Current Application (Reverse)" 134217762
+}
+
+# free_shortcut <keys> <component>: unbinds every action of another component that uses exactly these keys.
+free_shortcut() {
+	local keys="$1" keep="$2" component action value
+	[[ -f "$CONFIG_HOME/kglobalshortcutsrc" ]] || return 0
+	while IFS=$'\t' read -r component action value; do
+		[[ "$component" == "$keep" ]] && continue
+		info "$keys was $action in $component, which now has no shortcut"
+		if [[ "$value" == *,* ]]; then kshortcut "$component" "$action" "none,${value#*,}"; else kshortcut "$component" "$action" none; fi
+	done < <(awk -v keys="$keys" '
+		/^\[services\]\[/ { component = substr($0, 12, length($0) - 12); next }
+		/^\[/ { component = substr($0, 2, length($0) - 2); next }
+		{
+			eq = index($0, "="); if (eq == 0) next
+			value = substr($0, eq + 1); first = value; sub(/,.*/, "", first)
+			n = split(first, alternatives, "\t")
+			for (i = 1; i <= n; i++) if (alternatives[i] == keys) { print component "\t" substr($0, 1, eq - 1) "\t" value; break }
+		}' "$CONFIG_HOME/kglobalshortcutsrc")
 }
 
 # openSUSE has CopyQ only as a Flatpak, which puts no copyq command on PATH.

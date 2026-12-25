@@ -3,10 +3,14 @@
 step_system() {
 	sudo_timeout
 	case "$PACKAGE_MANAGER" in
-		pacman) pacman_options; as_root pacman -Syu --noconfirm; aur_helper_bootstrap ;;
-		apt) apt_repositories ;;
-		dnf) rpm_repositories /etc/yum.repos.d ;;
-		zypper) rpm_repositories /etc/zypp/repos.d ;;
+		pacman) pacman_options; pacman_albert_repo && arch_keyrings && as_root pacman -Su --noconfirm && aur_helper_bootstrap ;;
+		apt)
+			as_root apt-get update || return
+			as_root env DEBIAN_FRONTEND=noninteractive apt-get upgrade --with-new-pkgs -y || return
+			apt_repositories
+			;;
+		dnf) as_root dnf upgrade -y --refresh && rpm_repositories /etc/yum.repos.d ;;
+		zypper) zypper_upgrade && rpm_repositories /etc/zypp/repos.d ;;
 		*) warn "no supported package manager (pacman, apt, dnf or zypper)"; return 1 ;;
 	esac
 }
@@ -22,6 +26,38 @@ sudo_timeout() {
 		return 1
 	fi
 	put_root_file "$file" 440 < "$RUN_DIR/sudoers"
+}
+
+# An install from an older ISO can have keyrings too old to check today's package signatures, which fails the upgrade.
+arch_keyrings() {
+	local keyrings=(archlinux-keyring)
+	native_installed endeavouros-keyring && keyrings+=(endeavouros-keyring)
+	as_root pacman -Sy --needed --noconfirm "${keyrings[@]}"
+}
+
+# The AUR's albert builds from source and fails against current Qt; its author's repository has a signed build.
+pacman_albert_repo() {
+	local conf=/etc/pacman.conf name=home_manuelschneid3r_Arch
+	is_desktop || return 0
+	if grep -q "^\[$name\]" "$conf"; then info "ok: the $name repository"; return 0; fi
+	download "$ALBERT_REPO/Arch/x86_64/$name.key" "$RUN_DIR/albert.key" || return
+	if [[ "$DRY_RUN" != 1 ]] && ! key_fingerprints_ok "$RUN_DIR/albert.key" "$ALBERT_KEY"; then
+		warn "the key from $ALBERT_REPO has an unexpected fingerprint, so its repository was not added"
+		return 1
+	fi
+	# Signing a key needs pacman's local key, which an install creates and some images (Arch's Docker image) leave out.
+	if [[ "$DRY_RUN" != 1 ]] && [[ -z "$(as_root_read pacman-key --list-secret 2>/dev/null)" ]]; then as_root pacman-key --init || return; fi
+	as_root pacman-key --add "$RUN_DIR/albert.key" && as_root pacman-key --lsign-key "$ALBERT_KEY" || return
+	printf '\n[%s]\nServer = %s/Arch/$arch\n' "$name" "$ALBERT_REPO" | as_root tee -a "$conf" >/dev/null
+}
+
+# Tumbleweed and Slowroll are upgraded with dist-upgrade; Leap with update.
+zypper_upgrade() {
+	as_root zypper --non-interactive refresh || return
+	case "$(os_release_field ID)" in
+		opensuse-tumbleweed | opensuse-slowroll) as_root zypper --non-interactive dist-upgrade ;;
+		*) as_root zypper --non-interactive update ;;
+	esac
 }
 
 pacman_options() {
@@ -47,7 +83,6 @@ aur_helper_bootstrap() {
 }
 
 apt_repositories() {
-	if ! compgen -G '/var/lib/apt/lists/*_Packages' >/dev/null; then as_root apt-get update; fi
 	install_native curl ca-certificates gpg
 	[[ -d /etc/apt/keyrings ]] || as_root install -d -m 0755 /etc/apt/keyrings
 	apt_key https://packages.microsoft.com/keys/microsoft.asc /etc/apt/keyrings/microsoft.asc BC528686B50D79E339D3721CEB3E94ADBE1229CF
@@ -218,6 +253,12 @@ install_mise() {
 	run sh -c 'curl -fsSL https://mise.run | MISE_INSTALL_PATH="$HOME/.local/bin/mise" sh'
 }
 
+# Anthropic's native installer puts claude in ~/.local/bin and keeps it updated.
+install_claude_code() {
+	has claude && { info "ok: claude"; return 0; }
+	run sh -c 'curl -fsSL https://claude.ai/install.sh | bash'
+}
+
 install_uv() {
 	has uv && { info "ok: uv"; return 0; }
 	run sh -c 'curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh'
@@ -352,6 +393,74 @@ apt_has() {
 woeusb_hint() {
 	has woeusb && { info "ok: woeusb"; return 0; }
 	note_manual "WoeUSB-ng has no package on this system: install it with pipx install WoeUSB-ng (it needs wxPython), see https://github.com/WoeUSB/WoeUSB-ng#installation"
+}
+
+# No distro and no Flathub has Albert; its author publishes it in his openSUSE Build Service repository.
+ALBERT_REPO=https://download.opensuse.org/repositories/home:/manuelschneid3r
+ALBERT_KEY=A4B83CD05FDF5C5178482D4A1488EB46E192A257
+
+albert_repo_dist() {
+	local id version
+	id="$(os_release_field ID)"
+	version="$(os_release_field VERSION_ID)"
+	case "$PACKAGE_MANAGER:$id" in
+		apt:debian) echo "Debian_$version" ;;
+		apt:ubuntu) echo "xUbuntu_$version" ;;
+		apt:*)
+			case "$(os_release_field UBUNTU_CODENAME)" in
+				noble) echo xUbuntu_24.04 ;;
+				oracular) echo xUbuntu_24.10 ;;
+				plucky) echo xUbuntu_25.04 ;;
+				questing) echo xUbuntu_25.10 ;;
+				resolute) echo xUbuntu_26.04 ;;
+				*) return 1 ;;
+			esac
+			;;
+		dnf:fedora) echo "Fedora_$version" ;;
+		zypper:opensuse-tumbleweed) echo openSUSE_Tumbleweed ;;
+		zypper:opensuse-slowroll) echo openSUSE_Slowroll ;;
+		*) return 1 ;;
+	esac
+}
+
+install_albert() {
+	native_installed albert && { info "ok: albert"; return 0; }
+	local dist url
+	if [[ "$PACKAGE_MANAGER" == pacman ]]; then
+		native_install albert && return 0
+		# The repository's database can list another size than the file it serves, which pacman -S refuses; -U still checks the signature.
+		url="$(pacman -Sp --print-format '%r %l' albert 2>/dev/null | awk '$1 == "home_manuelschneid3r_Arch" { print $2 }')"
+		[[ -n "$url" ]] || { warn "could not install albert"; return 1; }
+		info "albert did not install from its repository, so its signed package is installed with pacman -U"
+		as_root pacman -U --noconfirm "$url"
+		return
+	fi
+	if ! dist="$(albert_repo_dist)" || ! curl -fsSI -m 20 "$ALBERT_REPO/$dist/" >/dev/null 2>&1; then
+		note_manual "Albert: its repository has no build for this system; see https://albertlauncher.github.io/installing/"
+		return 0
+	fi
+	url="$ALBERT_REPO/$dist"
+	case "$PACKAGE_MANAGER" in
+		apt)
+			[[ -d /etc/apt/keyrings ]] || as_root install -d -m 0755 /etc/apt/keyrings
+			apt_key "$url/Release.key" /etc/apt/keyrings/albert.asc "$ALBERT_KEY" || return
+			apt_source albert "$url" <<SRC
+Types: deb
+URIs: $url/
+Suites: /
+Signed-By: /etc/apt/keyrings/albert.asc
+SRC
+			as_root apt-get update || return
+			;;
+		dnf | zypper)
+			local dir=/etc/yum.repos.d
+			[[ "$PACKAGE_MANAGER" == zypper ]] && dir=/etc/zypp/repos.d
+			download "$url/home:manuelschneid3r.repo" "$RUN_DIR/albert.repo" || return
+			if [[ "$DRY_RUN" != 1 ]]; then put_root_file "$dir/home_manuelschneid3r.repo" < "$RUN_DIR/albert.repo"; fi
+			as_root rpm --import "$url/repodata/repomd.xml.key" || return
+			;;
+	esac
+	install_native albert
 }
 
 plasma_wayland_session() {

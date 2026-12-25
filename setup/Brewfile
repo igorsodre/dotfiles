@@ -58,6 +58,7 @@ brew "docker-buildx"
 
 # Apps
 cask "visual-studio-code"
+cask "claude-code"
 cask "google-chrome"
 cask "firefox"
 cask "ghostty"

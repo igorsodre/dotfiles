@@ -11,9 +11,9 @@ cd ~/Documents/Projects/dotfiles
 ```
 
 Run it as your own user, without `sudo`. It asks for your password once. Running it again is safe: steps that are
-already done print `ok`. A second run still refreshes the package lists on Arch, Debian, Ubuntu and openSUSE,
-upgrades the Arch repository packages (`pacman -Syu`), pulls the zsh plugins and powerlevel10k, and runs
-`vscode/install.sh`. Other systems get no package upgrades. mise installs only versions that are missing, so it keeps
+already done print `ok`. Every run first refreshes the package lists and upgrades the system (on Arch after
+updating the keyrings, so an install from an older ISO can check today's signatures), pulls the zsh plugins and
+powerlevel10k, and runs `vscode/install.sh`. mise installs only versions that are missing, so it keeps
 the installed `latest` versions (`mise upgrade` moves them); a newer mise can move `lts` to a new Node major.
 
 Supported systems: Arch and EndeavourOS, Debian and Ubuntu (26.04 LTS), Fedora, openSUSE Tumbleweed, and macOS.
@@ -47,7 +47,7 @@ When a step fails, paste the summary into a new Claude Code session.
 
 | step | what it does |
 |---|---|
-| system | sudo timeout, package manager settings, extra repositories (VS Code, Brave, Mozilla), AUR helper on Arch |
+| system | sudo timeout, package manager settings, keyrings on Arch, a full system upgrade, extra repositories (VS Code, Brave, Mozilla), AUR helper on Arch |
 | packages | the packages in `setup/packages.txt` for this distro; a command-line tool the distro lacks comes from mise or uv, and a desktop app from Flathub; removes the apps in its remove group (KCalc, Kate, Gwenview, VLC, xterm, the Plasma X11 session, EndeavourOS extras) when nothing else needs them; sets the Plasma Wayland session as the one SDDM opens |
 | homebrew, brewfile | macOS: Homebrew and `setup/Brewfile` |
 | devtools | mise (Node, pnpm, .NET 10, Go, Java from `config/mise/config.toml`), rustup, uv, and their tools |

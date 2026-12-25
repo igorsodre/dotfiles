@@ -21,6 +21,7 @@ stub() {
 # Stub calls that only read: localectl, the D-Bus probes and the sudo password check.
 writes() { grep -vE '^(localectl|qdbus6 org[.]kde|sudo -|dbus-send .*(NameHasOwner|KGlobalAccel[.]shortcut |getComponent))' "$CALLS" 2>/dev/null; }
 stub localectl 'echo "   X11 Layout: br"'
+stub albert
 stub sudo 'while [ "${1#-}" != "$1" ]; do shift; done; [ $# -gt 0 ] && exec "$@"; exit 0'
 stub plasma-apply-lookandfeel 'kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage com.github.vinceliuice.Orchis-dark'
 stub plasma-apply-colorscheme 'kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$1"'
@@ -62,6 +63,8 @@ touch "$WORK/apps/firefox.desktop"
 ln -s "$CACHE" "$WORK/home/.cache/dotfiles/themes"
 touch "$WORK/home/Pictures/Wallpapers/fantasy_30.jpg"
 
+mkdir -p "$WORK/home/.config"
+printf '[kwin]\nTest Action=Ctrl+Space,none,Test Action\n' > "$WORK/home/.config/kglobalshortcutsrc"
 run_setup --dry-run > "$WORK/dry.log" 2>&1
 dry=$?
 check "dry run has no failed step" '[[ $dry == 0 ]]'
@@ -103,6 +106,8 @@ check "Spectacle region capture on Print" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfi
 check "KRunner on Alt+F2, also in the running shortcut service" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group org.kde.krunner.desktop --key _launch)" == Alt+F2 ]] && grep -qF "setForeignShortcut array:string:org.kde.krunner.desktop,_launch,dotfiles,_launch array:int32:150994993" "$CALLS"'
 check "Klipper gives up Meta+V in the running shortcut service" 'grep -qF "array:string:plasmashell,show-on-mouse-pos,dotfiles,show-on-mouse-pos array:int32:" "$CALLS"'
 check "key repeat 200/40" '[[ "$(read_kde kcminputrc Keyboard RepeatDelay)/$(read_kde kcminputrc Keyboard RepeatRate)" == 200/40 ]]'
+check "Albert on Ctrl+Space, taken from the action that had it" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group albert-toggle.desktop --key _launch)" == Ctrl+Space && "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group kwin --key "Test Action")" == "none,none,Test Action" ]] && grep -qx "Exec=albert toggle" "$D/applications/albert-toggle.desktop"'
+check "Albert's own hotkey is off, and Albert starts at login" 'grep -qx "hotkey=" "$C/albert/config" && grep -qx "Exec=albert --platform xcb" "$C/autostart/albert.desktop"'
 check "CopyQ on Meta+V" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kglobalshortcutsrc --group services --group copyq.desktop --key _launch)" == Meta+V ]]'
 check "CopyQ launcher toggles CopyQ" 'grep -qx "Exec=copyq toggle" "$D/applications/copyq.desktop"'
 WALK_LINE='Walk Through Windows of Current Application=Alt+'"'"',Alt+`\tMeta+`,Walk Through Windows of Current Application'

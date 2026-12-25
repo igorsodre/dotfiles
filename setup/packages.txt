@@ -13,6 +13,7 @@ base|ssh client|openssh|openssh-client|openssh-clients|openssh-clients
 base|flatpak|flatpak|flatpak|flatpak|flatpak
 base|rate-mirrors|rate-mirrors|fn:install_rate_mirrors|-|-
 base|apt-fast|-|fn:apt_fast|-|-
+dev|Claude Code|aur:claude-code|fn:install_claude_code|fn:install_claude_code|fn:install_claude_code
 dev|gh|github-cli/mise:gh|gh/mise:gh|gh/mise:gh|gh/mise:gh
 dev|git-lfs|git-lfs/mise:git-lfs|git-lfs/mise:git-lfs|git-lfs/mise:git-lfs|git-lfs/mise:git-lfs
 dev|delta|git-delta/mise:delta|git-delta/mise:delta|git-delta/mise:delta|git-delta/mise:delta
@@ -53,6 +54,9 @@ work|slack|aur:slack-desktop|flatpak:com.slack.Slack|flatpak:com.slack.Slack|fla
 desktop|qbittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent|qbittorrent/flatpak:org.qbittorrent.qBittorrent
 desktop|gimp|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP|gimp/flatpak:org.gimp.GIMP
 desktop|calculator|qalculate-qt|qalculate-qt/flatpak:io.github.Qalculate.qalculate-qt|qalculate-qt|qalculate-qt
+desktop|office suite|libreoffice-fresh/flatpak:org.libreoffice.LibreOffice|libreoffice/flatpak:org.libreoffice.LibreOffice|libreoffice/flatpak:org.libreoffice.LibreOffice|libreoffice/flatpak:org.libreoffice.LibreOffice
+desktop|partition editor|gparted|gparted|gparted|gparted
+desktop|Albert launcher|fn:install_albert|fn:install_albert|fn:install_albert|fn:install_albert
 desktop|video player|haruna/flatpak:org.kde.haruna|haruna/flatpak:org.kde.haruna|haruna/flatpak:org.kde.haruna|haruna/flatpak:org.kde.haruna
 desktop|image viewer|aur:nomacs|nomacs/flatpak:org.nomacs.ImageLounge|nomacs/flatpak:org.nomacs.ImageLounge|nomacs/flatpak:org.nomacs.ImageLounge
 desktop|copyq|copyq|copyq|copyq|flatpak:com.github.hluk.copyq
@@ -71,4 +75,5 @@ remove|the VLC command and its Qt and skins interfaces|-|vlc-plugin-skins2 vlc-p
 remove|the Plasma X11 session|-|plasma-session-x11|plasma-workspace-x11|-
 remove|EndeavourOS welcome, quick start, apps info and log tool|welcome eos-quickstart eos-apps-info eos-log-tool|-|-|-
 remove|reflector-simple, replaced by rate-mirrors|reflector-simple|-|-|-
+remove|XWayland Video Bridge, retired by KDE|xwaylandvideobridge|-|-|-
 remove|xterm|xterm|xterm|xterm|xterm

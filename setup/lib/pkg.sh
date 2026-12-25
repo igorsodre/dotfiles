@@ -23,7 +23,7 @@ packages_for() {
 
 # Packages that conflict with one already installed that does the same job. docker-ce, docker-desktop and their plugins come from
 # Docker's own repository.
-SATISFIED_BY="tealdeer:tldr docker.io:docker-ce moby-engine:docker-ce docker.io:docker-desktop moby-engine:docker-desktop docker-buildx:docker-buildx-plugin docker-compose-v2:docker-compose-plugin docker-compose:docker-compose-plugin"
+SATISFIED_BY="libreoffice-fresh:libreoffice-still tealdeer:tldr docker.io:docker-ce moby-engine:docker-ce docker.io:docker-desktop moby-engine:docker-desktop docker-buildx:docker-buildx-plugin docker-compose-v2:docker-compose-plugin docker-compose:docker-compose-plugin"
 
 native_installed() {
 	local pair

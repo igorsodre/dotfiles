@@ -1,6 +1,7 @@
 // Overrides from the JetBrains "Sodré" keymap plus earlier VS Code choices.
 // User keybindings ignore the "mac"/"linux" fields, so Mac variants are separate entries guarded by isMac.
 [
+	{ "key": "alt+space", "command": "editor.action.triggerSuggest", "when": "!isMac && editorHasCompletionItemProvider && textInputFocus && !editorReadonly" },
 	{ "key": "shift+alt+f", "command": "-filesExplorer.findInFolder", "when": "explorerResourceIsFolder && explorerViewletVisible && filesExplorerFocus && !inputFocus" },
 	{ "key": "shift+alt+f", "command": "editor.action.formatDocument", "when": "editorHasDocumentFormattingProvider && editorTextFocus && !editorReadonly" },
 	{ "key": "ctrl+shift+i", "command": "-editor.action.formatDocument", "when": "editorHasDocumentFormattingProvider && editorTextFocus && !editorReadonly" },

@@ -51,7 +51,7 @@ changed="$(comm -3 /tmp/before-dry-run /tmp/after-dry-run | head)"
 check "first run has no failed step" '[[ $run1 == 0 ]]'
 check "second run has no failed step" '[[ $run2 == 0 ]]'
 # Commands that refresh or check run every time; anything else in the second run is a change.
-repeated="$(grep -E '^  \+ ' /out/run2.log | grep -vE 'pacman -Syu|apt-get update|zypper .*refresh|rpm --import|git -C .* pull|rustup component add|mise install|vscode/install.sh' || true)"
+repeated="$(grep -E '^  \+ ' /out/run2.log | grep -vE 'pacman -Sy --needed --noconfirm archlinux-keyring|pacman -Su |apt-get update|apt-get upgrade|dnf upgrade|zypper .*(refresh|dist-upgrade|update$)|rpm --import|git -C .* pull|rustup component add|mise install|vscode/install.sh' || true)"
 check "second run runs no change command" '[[ -z "$repeated" ]] || { echo "$repeated" | head; false; }'
 check "second run adds, removes or resizes no file" '[[ -s /tmp/before-run2 && -z "$run2_files" ]] || { echo "$run2_files"; false; }'
 if command -v apt-get >/dev/null; then
@@ -59,6 +59,8 @@ if command -v apt-get >/dev/null; then
 fi
 check "dry run changes no file" '[[ -s /tmp/before-dry-run && -z "$changed" ]] || { echo "$changed"; false; }'
 check "dry run has no failed step" 'grep -q "^  ok " /out/dry.log && ! grep -q "FAILED" /out/dry.log'
+check "Claude Code is installed" 'as_tester "PATH=\$HOME/.local/bin:\$PATH claude --version" >/dev/null 2>&1'
+check "Albert is installed" 'command -v albert >/dev/null'
 check "the home .zshrc links into the repo" '[[ "$(readlink /home/tester/.zshrc)" == /home/tester/dotfiles/.zshrc ]]'
 check "no nested links inside the repo" '[[ -z "$(find /home/tester/dotfiles -type l)" ]]'
 
