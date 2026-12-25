@@ -116,6 +116,7 @@ check "lock screen picture" '[[ "$(XDG_CONFIG_HOME="$C" kreadconfig6 --file kscr
 check "Konsole profile linked" '[[ "$(readlink "$D/konsole/Sodre.profile")" == "$REPO_DIR/f/Sodre.profile" ]]'
 check "Konsole colours point at this home" 'grep -qx "Wallpaper=$WORK/home/Pictures/Wallpapers/1318275.png" "$D/konsole/MonaLisa.colorscheme"'
 check "Konsole default profile" '[[ "$(read_kde konsolerc "Desktop Entry" DefaultProfile)" == Sodre.profile ]]'
+check "Konsole toolbar hidden" 'source <(sed -n "/^KONSOLE_STATE=/p;/^konsole_toolbar_hidden()/,/^}/p" "$REPO_DIR/setup/steps/kde.sh") && konsole_toolbar_hidden "$WORK/home/.local/state/konsolestaterc"'
 check "panel left for after login" 'grep -q "only kde-panel" "$WORK/run1.log"'
 
 : > "$CALLS"

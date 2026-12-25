@@ -369,6 +369,20 @@ shortcut_service_running() {
 	dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.kde.kglobalaccel 2>/dev/null | grep -q 'boolean true'
 }
 
+# Konsole keeps toolbar visibility only in the Qt window layout it saves; this one, from a window with the toolbar hidden, has no other change.
+KONSOLE_STATE='AAAA/wAAAAD9AAAAAQAAAAAAAAAAAAAAAPwCAAAAAvsAAAAiAFEAdQBpAGMAawBDAG8AbQBtAGEAbgBkAHMARABvAGMAawAAAAAA/////wAAAXYA////+wAAABwAUwBTAEgATQBhAG4AYQBnAGUAcgBEAG8AYwBrAAAAAAD/////AAABEgD///8AAAoAAAAEDgAAAAQAAAAEAAAACAAAAAj8AAAAAQAAAAIAAAACAAAAFgBtAGEAaQBuAFQAbwBvAGwAQgBhAHIAAAAAAP////8AAAAAAAAAAAAAABwAcwBlAHMAcwBpAG8AbgBUAG8AbwBsAGIAYQByAAAAAAD/////AAAAAAAAAAA='
+
+# Qt saves each toolbar as its UTF-16 object name followed by a byte whose lowest bit is "shown".
+konsole_toolbar_hidden() {
+	local state hex rest name=006d00610069006e0054006f006f006c004200610072
+	state="$(kreadconfig6 --file "$1" --group MainWindow --key State)"
+	[[ -n "$state" ]] || return 1
+	hex="$(printf '%s' "$state" | base64 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n')"
+	rest="${hex#*"$name"}"
+	[[ "$rest" != "$hex" && -n "$rest" ]] || return 1
+	(( (16#${rest:0:2} & 1) == 0 ))
+}
+
 konsole_profile() {
 	local dir="$DATA_HOME/konsole"
 	link_file "$REPO_DIR/f/Sodre.profile" "$dir/Sodre.profile"
@@ -380,6 +394,14 @@ konsole_profile() {
 	fi
 	kset konsolerc MainWindow MenuBar Disabled
 	kset konsolerc MainWindow RemoveWindowTitleBarAndFrame true
+	local state_file="${XDG_STATE_HOME:-$HOME/.local/state}/konsolestaterc"
+	if konsole_toolbar_hidden "$state_file"; then
+		info "ok: Konsole toolbar hidden"
+	else
+		pgrep -x konsole >/dev/null 2>&1 && note_manual "Konsole is open: if its toolbar comes back, close every Konsole window and run ./setup.sh --only kde-look"
+		run mkdir -p "${state_file%/*}"
+		kset "$state_file" MainWindow State "$KONSOLE_STATE"
+	fi
 }
 
 step_kde_panel() {

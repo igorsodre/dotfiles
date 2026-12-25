@@ -15,7 +15,7 @@
 - on mains power: dim after 10 minutes, screen off after 30 minutes, sleep after 7 hours;
 - on battery: dim after 9 minutes, screen off after 10 minutes, sleep after 30 minutes;
 - global shortcuts: CopyQ on Meta+V, Spectacle region capture on Print, KRunner on Alt+F2, and the others in `setup/steps/kde.sh`;
-- Konsole: the Sodre profile with the MonaLisa colours and its background picture;
+- Konsole: the Sodre profile with the MonaLisa colours and its background picture; no menu bar, toolbar or window title bar;
 - the bottom panel, built once by `setup/kde/panel.js` after you log in to Plasma.
 
 The settings below have no stable command, so set them in System Settings.
