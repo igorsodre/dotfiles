@@ -6,7 +6,8 @@
 #   ./setup.sh --only a,b         run only these steps
 #   ./setup.sh --skip a,b         run all steps except these
 #   ./setup.sh --dry-run          print what would change; the run log is still written
-#   ./setup.sh --tuxedo           also install the TUXEDO laptop drivers (Arch)
+#   ./setup.sh --tuxedo           install the TUXEDO laptop drivers here too; TUXEDO laptops get them without it
+#   ./setup.sh --no-tuxedo        skip the TUXEDO drivers on a TUXEDO laptop
 #   ./setup.sh --work             also install the work apps (Slack)
 #   ./setup.sh --snap             also install snapd (Linux, not openSUSE)
 #   ./setup.sh cleanup            remove leftovers of earlier setups, after asking
@@ -41,7 +42,7 @@ source "$REPO_DIR/setup/steps/cleanup.sh"
 
 LINUX_STEPS="system packages devtools asdf-migrate shell git editor services kde-look kde-panel"
 DARWIN_STEPS="homebrew brewfile devtools asdf-migrate shell git editor mac-apps mac-defaults"
-WITH_TUXEDO=0
+WITH_TUXEDO=auto
 WITH_WORK=0
 WITH_SNAP=0
 FORCE_DESKTOP="${FORCE_DESKTOP:-0}"
@@ -66,6 +67,7 @@ while [[ $# -gt 0 ]]; do
 		--skip=*) SKIP="$(step_list_value --skip "${1#*=}")" || exit 1 ;;
 		--dry-run) DRY_RUN=1 ;;
 		--tuxedo) WITH_TUXEDO=1 ;;
+		--no-tuxedo) WITH_TUXEDO=0 ;;
 		--work) WITH_WORK=1 ;;
 		--snap) WITH_SNAP=1 ;;
 		-h | --help) usage; exit 0 ;;

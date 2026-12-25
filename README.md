@@ -34,7 +34,8 @@ When a step fails, paste the summary into a new Claude Code session.
 ./setup.sh --only shell,git     # run only these steps
 ./setup.sh --skip kde-look      # run all steps except these
 ./setup.sh --dry-run            # print what would change; the run log is still written
-./setup.sh --tuxedo             # also install the TUXEDO laptop drivers (Arch)
+./setup.sh --tuxedo             # install the TUXEDO drivers here too; TUXEDO laptops get them without it
+./setup.sh --no-tuxedo          # skip the TUXEDO drivers on a TUXEDO laptop
 ./setup.sh --work               # also install the work apps (Slack)
 ./setup.sh --snap               # also install snapd (not on openSUSE), removing an apt pin that blocks it (TUXEDO OS, Linux Mint)
 ./setup.sh cleanup              # remove old themes, fonts and samba from this PC, after asking

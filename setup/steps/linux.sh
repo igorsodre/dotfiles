@@ -181,7 +181,12 @@ step_packages() {
 	local groups="dev" failed=0
 	if is_desktop; then groups="$groups desktop"; fi
 	if is_plasma; then groups="$groups kde"; fi
-	if [[ "$WITH_TUXEDO" == 1 ]]; then groups="$groups tuxedo"; note_reboot "the TUXEDO drivers"; fi
+	if [[ "$WITH_TUXEDO" == 1 ]]; then
+		groups="$groups tuxedo"
+	elif [[ "$WITH_TUXEDO" == auto ]] && tuxedo_hardware; then
+		info "this is a TUXEDO laptop, so its drivers are included (--no-tuxedo skips them)"
+		groups="$groups tuxedo"
+	fi
 	if [[ "$WITH_WORK" == 1 ]]; then groups="$groups work"; fi
 	if [[ "$WITH_SNAP" == 1 ]]; then groups="$groups snap"; fi
 	info "groups: base $groups"
@@ -346,8 +351,29 @@ woeusb_hint() {
 	note_manual "WoeUSB-ng has no package on this system: install it with pipx install WoeUSB-ng (it needs wxPython), see https://github.com/WoeUSB/WoeUSB-ng#installation"
 }
 
-tuxedo_hint() {
-	note_manual "TUXEDO drivers: add TUXEDO's repository for this system (https://www.tuxedocomputers.com/en/Add-TUXEDO-software-package-sources.tuxedo), then install tuxedo-control-center and tuxedo-drivers"
+# The same firmware fields tuxedo-drivers checks in its tuxedo_compatibility_check module.
+tuxedo_hardware() {
+	local field
+	for field in sys_vendor board_vendor chassis_vendor; do
+		[[ "$(cat "${DMI_DIR:-/sys/class/dmi/id}/$field" 2>/dev/null)" == TUXEDO ]] && return 0
+	done
+	return 1
+}
+
+install_tuxedo() {
+	if { native_installed tuxedo-drivers || native_installed tuxedo-drivers-dkms; } && { native_installed tuxedo-control-center || native_installed tuxedo-control-center-bin; }; then
+		info "ok: the TUXEDO drivers and Control Center"
+		return 0
+	fi
+	if [[ "$PACKAGE_MANAGER" == pacman ]]; then
+		install_aur tuxedo-drivers-dkms tuxedo-control-center-bin || return
+	elif native_available tuxedo-drivers; then
+		install_native tuxedo-drivers tuxedo-control-center || return
+	else
+		note_manual "TUXEDO drivers: add TUXEDO's repository for this system (https://www.tuxedocomputers.com/en/Add-TUXEDO-software-package-sources.tuxedo), then run ./setup.sh --only packages again"
+		return 0
+	fi
+	note_reboot "the TUXEDO drivers"
 }
 
 step_services() {
