@@ -9,7 +9,7 @@ local function locked_commit()
     return type(commit) == "string" and commit or nil
 end
 
--- Git sets these variables when Neovim is its commit editor, and git here would then change that repository.
+-- Git can set these variables when Neovim is its commit editor, and git here would then change that repository.
 -- Git's background maintenance would write to the new clone while it is moved.
 local function run_git(...)
     local output = vim.fn.system({
@@ -20,10 +20,7 @@ local function run_git(...)
 end
 
 -- lazy.nvim writes the commit it runs from into the lock file, so a new machine has to start from the locked one.
--- The clone is moved into place only when it is complete, so the next start tries again after a failure.
-local function install_lazy()
-    local clone = vim.fn.stdpath("data") .. "/lazy.nvim.new"
-    vim.fn.delete(clone, "rf")
+local function clone_lazy(clone)
     local ok, output = run_git("clone", "--filter=blob:none", "--branch=stable", "https://github.com/folke/lazy.nvim.git", clone)
     if not ok then return "Failed to clone lazy.nvim:\n" .. output end
     local commit = locked_commit()
@@ -31,9 +28,20 @@ local function install_lazy()
         ok, output = run_git("-C", clone, "checkout", "--quiet", commit)
         if not ok then return "Failed to check out lazy.nvim " .. commit .. " from " .. lockfile .. ":\n" .. output end
     end
-    vim.fn.mkdir(vim.fs.dirname(lazypath), "p")
     local moved, reason = vim.uv.fs_rename(clone, lazypath)
-    if not moved then return "Failed to move lazy.nvim into place: " .. reason end
+    -- Another Neovim that started at the same time can have installed it first.
+    if not moved and not vim.uv.fs_stat(lazypath) then return "Failed to move lazy.nvim into place: " .. reason end
+end
+
+-- The clone is moved into place only when it is complete, so the next start tries again after a failure.
+local function install_lazy()
+    local plugins = vim.fs.dirname(lazypath)
+    vim.fn.mkdir(plugins, "p")
+    local folder, reason = vim.uv.fs_mkdtemp(plugins .. "/.new-XXXXXX")
+    if not folder then return "Failed to create a folder in " .. plugins .. ": " .. reason end
+    local problem = clone_lazy(folder .. "/lazy.nvim")
+    vim.fn.delete(folder, "rf")
+    return problem
 end
 
 if not vim.uv.fs_stat(lazypath) then
