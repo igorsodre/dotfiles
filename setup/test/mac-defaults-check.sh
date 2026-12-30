@@ -71,7 +71,7 @@ cat > "$WORK/stubs/mv" <<'SH'
 #!/bin/sh
 case "$FAIL_CMD:$1:$2" in
 	mv:*:*.app.new) mkdir -p "$2/half-copied"; exit 1 ;;
-	rename:*.app.new:*) exit 1 ;;
+	rename:*.app.new:* | aside:*:*.app.old) exit 1 ;;
 esac
 exec /bin/mv "$@"
 SH
@@ -170,7 +170,7 @@ INSTALL='install_dmg_app App 17.0.0 url sha'
 app_plist "$WORK/Volumes/image/App.app" 17.0 17.0.0
 app_plist "$WORK/Applications/App.app" 16.0 16.0.0
 export PGREP_STATUS=1
-for command in ditto codesign mv rename; do
+for command in ditto codesign mv aside rename; do
 	FAIL_CMD=$command mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
 	check "when $command fails, the old app stays and the disk image is ejected" 'grep -q "failed=1" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && grep -q "hdiutil detach" "$CALLS" && [[ "$(ls -A "$WORK/Applications")" == App.app ]]'
 done
@@ -185,9 +185,9 @@ FAIL_CMD=download mac_run "part $INSTALL" > /dev/null
 check "an app left under its temporary name by an interrupted run is put back" 'grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist"'
 mac_run "$INSTALL" > /dev/null
 check "the next run signs the new app, quits the old one and installs the new one" 'grep -q "^osascript -e quit app \"App\"" "$CALLS" && grep -q "^xattr -dr com.apple.quarantine" "$CALLS" && grep -q codesign "$CALLS" && grep -q 17.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && [[ ! -e "$WORK/Applications/.App.app.old" ]]'
-mkdir "$WORK/Applications/.App.app.old"
+mkdir "$WORK/Applications/.App.app.old" "$WORK/Applications/.App.app.new"
 mac_run "$INSTALL" > "$WORK/install"
-check "an app with the version only in CFBundleVersion (CopyQ) is not installed again" '[[ ! -s "$CALLS" && ! -e "$WORK/Applications/.App.app.old" ]] && grep -q "ok: App 17.0.0" "$WORK/install"'
+check "an app with the version only in CFBundleVersion (CopyQ) is not installed again" '[[ ! -s "$CALLS" && "$(ls -A "$WORK/Applications")" == App.app ]] && grep -q "ok: App 17.0.0" "$WORK/install"'
 mkdir "$WORK/Applications/.App.app.old"
 FAIL_CMD="rm" mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
 check "an old copy that cannot be deleted is only a warning" 'grep -q "could not delete" "$WORK/install" && grep -q "failed=0" "$WORK/install"'

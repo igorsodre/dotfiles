@@ -36,7 +36,7 @@ end
 -- The clone is moved into place only when it is complete, so the next start tries again after a failure.
 local function install_lazy()
     local plugins = vim.fs.dirname(lazypath)
-    vim.fn.mkdir(plugins, "p")
+    pcall(vim.fn.mkdir, plugins, "p")
     local folder, reason = vim.uv.fs_mkdtemp(plugins .. "/.new-XXXXXX")
     if not folder then return "Failed to create a folder in " .. plugins .. ": " .. reason end
     local problem = clone_lazy(folder .. "/lazy.nvim")

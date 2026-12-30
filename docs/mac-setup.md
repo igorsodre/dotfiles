@@ -86,8 +86,9 @@ Then it shows when the pointer touches the left edge. Remove the `autohide-delay
 
 Before setup.sh changes the Dock, the shortcuts, the keyboard layouts, Rectangle, DockDoor or Hidden Bar, it saves the
 old settings in `~/.local/state/dotfiles/` and prints the file name. Each run that changes something adds a file, so the
-oldest one has the settings from before setup.sh. If an app had no settings yet, the first run saves no file, and
-`defaults delete` alone brings its first settings back. To put them back, for example for the Dock:
+oldest one has the settings from before setup.sh. If the first run did not print
+"old settings of" for an app, the app had no settings yet: use only `defaults delete`, because later files have the
+settings of setup.sh. To put them back, for example for the Dock:
 
 ```bash
 defaults delete com.apple.dock

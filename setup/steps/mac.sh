@@ -94,14 +94,16 @@ quit_app() {
 # Sets DMG_APP_INSTALLED to 1 when it installed or updated the app.
 install_dmg_app() {
 	local name="$1" version="$2" url="$3" sha="$4" app="$APPLICATIONS/$1.app"
-	local installed old="$APPLICATIONS/.$1.app.old" new="$APPLICATIONS/.$1.app.new"
+	local installed leftover old="$APPLICATIONS/.$1.app.old" new="$APPLICATIONS/.$1.app.new"
 	DMG_APP_INSTALLED=0
 	# An interrupted run can leave only the old app, under its temporary name.
 	if [[ ! -e "$app" && -e "$old" ]]; then run mv "$old" "$app" || return 1; fi
 	installed="$(app_version "$app")"
 	if version_at_least "$installed" "$version"; then
 		info "ok: $name $installed"
-		[[ ! -e "$old" ]] || run rm -rf "$old" || warn "could not delete $old"
+		for leftover in "$old" "$new"; do
+			[[ ! -e "$leftover" ]] || run rm -rf "$leftover" || warn "could not delete $leftover"
+		done
 		return 0
 	fi
 	[[ "$DRY_RUN" == 1 ]] && { info "[dry-run] install $name $version from its GitHub release"; return 0; }
@@ -123,8 +125,11 @@ install_dmg_app() {
 	# The old app is replaced only now, so a failure above leaves it in place and the next run tries again.
 	quit_app "$name" || { warn "$name is still running. Quit it and run setup.sh again."; run rm -rf "$new"; return 1; }
 	if [[ -e "$app" ]]; then
-		run rm -rf "$old" || return 1
-		run mv "$app" "$old" || return 1
+		if ! run rm -rf "$old" || ! run mv "$app" "$old"; then
+			warn "could not move the old $name out of the way"
+			run rm -rf "$new"
+			return 1
+		fi
 	fi
 	if ! run mv "$new" "$app"; then
 		warn "could not move $name into place"
