@@ -34,7 +34,7 @@ If Homebrew stops because an app already exists in /Applications, move that app 
 | Switch windows, also minimized ones | Cmd+Tab | DockDoor |
 | Switch between the windows of the current app | Option+` | DockDoor |
 | Clipboard history | Option+V | CopyQ |
-| Drop-down terminal | Ctrl+Cmd+T, while Ghostty runs | Ghostty |
+| New terminal window | Ctrl+Cmd+T, while Ghostty runs | Ghostty |
 | Screenshot | Cmd+F9 (not tested yet; the setting says `Ctrl+F9`, and Qt apps call Cmd "Ctrl" on a Mac) | Flameshot |
 | Raycast | Cmd+F1, set by hand | Raycast |
 | Spotlight | Ctrl+F11 | macOS |
@@ -184,7 +184,7 @@ docker run --rm hello-world
 - Press each shortcut in the table above.
 - Press Caps Lock in a text field: no capitals.
 - Scroll with a mouse wheel and with the trackpad: they move in opposite directions.
-- Press Ctrl+Cmd+T: the drop-down terminal shows. After Cmd+Q, open Ghostty again before you use it.
+- Press Ctrl+Cmd+T in another app: a new terminal window opens in front. After Cmd+Q, open Ghostty again before you use it.
 - Open Ghostty: it uses FiraCode Nerd Font, the MonaLisa colours and the background picture.
 - Move the pointer to the left edge: the Dock does not show.
 - Run `./setup.sh` again: the mac-apps and mac-defaults steps print no `defaults write` line, and mac-defaults prints `ok: all defaults already set`.
