@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>autohide</key>
+	<true/>
+	<key>autohide-delay</key>
+	<real>1000.0</real>
+	<key>launchanim</key>
+	<false/>
+	<key>magnification</key>
+	<false/>
+	<key>mru-spaces</key>
+	<false/>
+	<key>orientation</key>
+	<string>left</string>
+	<key>persistent-apps</key>
+	<array/>
+	<key>persistent-others</key>
+	<array/>
+	<key>show-recents</key>
+	<false/>
+	<key>tilesize</key>
+	<integer>16</integer>
+</dict>
+</plist>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>alternateDefaultShortcuts</key>
+	<true/>
+	<key>bottomLeft</key>
+	<dict/>
+	<key>bottomRight</key>
+	<dict/>
+	<key>centerThird</key>
+	<dict/>
+	<key>doubleClickTitleBar</key>
+	<integer>3</integer>
+	<key>firstThird</key>
+	<dict/>
+	<key>firstTwoThirds</key>
+	<dict/>
+	<key>internalTilingNotified</key>
+	<true/>
+	<key>landscapeSnapAreas</key>
+	<string>[1,{"action":15},4,{"compound":-2},6,{"action":13},2,{"action":2},7,{"compound":-4},5,{"compound":-3},3,{"action":16}]</string>
+	<key>lastThird</key>
+	<dict/>
+	<key>lastTwoThirds</key>
+	<dict/>
+	<key>launchOnLogin</key>
+	<true/>
+	<key>maximize</key>
+	<dict>
+		<key>keyCode</key>
+		<integer>46</integer>
+		<key>modifierFlags</key>
+		<integer>786432</integer>
+	</dict>
+	<key>reflowTodo</key>
+	<dict>
+		<key>keyCode</key>
+		<integer>45</integer>
+		<key>modifierFlags</key>
+		<integer>786432</integer>
+	</dict>
+	<key>subsequentExecutionMode</key>
+	<integer>2</integer>
+	<key>toggleTodo</key>
+	<dict>
+		<key>keyCode</key>
+		<integer>11</integer>
+		<key>modifierFlags</key>
+		<integer>786432</integer>
+	</dict>
+	<key>topLeft</key>
+	<dict/>
+	<key>topRight</key>
+	<dict/>
+	<key>wasWelcomeDisplayed</key>
+	<true/>
+</dict>
+</plist>

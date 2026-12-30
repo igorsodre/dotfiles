@@ -17,6 +17,9 @@ working-directory = inherit
 window-inherit-working-directory = true
 macos-option-as-alt = left
 
+# Drop-down terminal from any app while Ghostty runs; needs a macOS permission (docs/mac-setup.md).
+keybind = global:ctrl+super+t=toggle_quick_terminal
+
 background-image-opacity = 0.4
 background-image-fit = contain
 background-image-position = center

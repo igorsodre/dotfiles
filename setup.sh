@@ -8,13 +8,13 @@
 #   ./setup.sh --dry-run          print what would change; the run log is still written
 #   ./setup.sh --tuxedo           install the TUXEDO laptop drivers here too; TUXEDO laptops get them without it
 #   ./setup.sh --no-tuxedo        skip the TUXEDO drivers on a TUXEDO laptop
-#   ./setup.sh --work             also install the work apps (Slack)
+#   ./setup.sh --work             also install the work apps (Slack; more on a Mac, see setup/Brewfile)
 #   ./setup.sh --keyboard 'us(altgr-intl)'  use this keyboard layout instead of asking (br, 'us(altgr-intl)', ...)
 #   ./setup.sh --snap             also install snapd (Linux, not openSUSE)
 #   ./setup.sh cleanup            remove leftovers of earlier setups, after asking
 #   ./setup.sh vm-share <vm>      share ~/Shared with a libvirt VM through virtiofs
 #
-# Run it as your own user. It asks for your password once.
+# Run it as your own user. It asks for your password once; on a Mac, Homebrew may ask again.
 # Every run writes a log to ~/.local/state/dotfiles/ and ends with a summary to paste when something failed.
 # Bash reads a script while it runs it, so the braces make it read the whole file first: a git pull or edit during a run
 # would otherwise run part of the new file.

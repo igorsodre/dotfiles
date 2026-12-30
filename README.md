@@ -10,7 +10,8 @@ cd ~/Documents/Projects/dotfiles
 ./setup.sh
 ```
 
-Run it as your own user, without `sudo`. It asks for your password once. Running it again is safe: steps that are
+Run it as your own user, without `sudo`. It asks for your password once; on a Mac, Homebrew may ask again, because it
+resets `sudo` before a step that needs root. Running it again is safe: steps that are
 already done print `ok`. Every run first refreshes the package lists and upgrades the system (on Arch after
 updating the keyrings, so an install from an older ISO can check today's signatures), pulls the zsh plugins and
 powerlevel10k, and runs `vscode/install.sh`. mise installs only versions that are missing, so it keeps
@@ -36,7 +37,7 @@ When a step fails, paste the summary into a new Claude Code session.
 ./setup.sh --dry-run            # print what would change; the run log is still written
 ./setup.sh --tuxedo             # install the TUXEDO drivers here too; TUXEDO laptops get them without it
 ./setup.sh --no-tuxedo          # skip the TUXEDO drivers on a TUXEDO laptop
-./setup.sh --work               # also install the work apps (Slack)
+./setup.sh --work               # also install the work apps (Slack; on a Mac also Figma, Zoom, draw.io and openconnect)
 ./setup.sh --keyboard 'us(altgr-intl)'  # use this keyboard layout instead of asking
 ./setup.sh --snap               # also install snapd (not on openSUSE), removing an apt pin that blocks it (TUXEDO OS, Linux Mint)
 ./setup.sh cleanup              # remove old themes, fonts and samba from this PC, after asking
@@ -57,7 +58,7 @@ When a step fails, paste the summary into a new Claude Code session.
 | editor | VS Code and Neovim (`vscode/install.sh`, see `vscode/README.md`) |
 | services | Docker, libvirt, Bluetooth, ssh-agent (Linux) |
 | kde-look, kde-panel | the Plasma look (`docs/kde-setup.md`) |
-| mac-apps, mac-defaults | CopyQ, LinearMouse, Ghostty, Colima, Caps Lock, macOS settings (`docs/mac-setup.md`) |
+| mac-apps, mac-defaults | CopyQ, Flameshot, qBittorrent, LinearMouse, Rectangle, DockDoor, Hidden Bar, Ghostty, Colima, Caps Lock, login apps, the Dock, shortcuts and other macOS settings (`docs/mac-setup.md`) |
 
 ## Shell
 
@@ -88,6 +89,7 @@ setup/test/vm-check.sh              # vm-share against libvirt's test driver
 setup/test/apt-mirror-check.sh      # update-mirrors on TUXEDO OS style apt sources in an Ubuntu container (needs Docker)
 setup/test/apt-upgrade-check.sh     # doupgrade on apt while other processes hold apt's lock, in an Ubuntu container (needs Docker)
 setup/test/mac-files-check.sh       # Brewfile, plists, LinearMouse and Ghostty configs, shellcheck
+setup/test/mac-defaults-check.sh    # the macOS settings, GitHub app installs, login apps and Docker steps, with stub Mac commands
 vscode/test.sh                      # the editor setup
 ```
 

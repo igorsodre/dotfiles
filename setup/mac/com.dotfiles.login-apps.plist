@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.dotfiles.login-apps</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>for app in "$@"; do pgrep -xiq "$app" || open -g -a "$app"; done</string>
+		<string>login-apps</string>
+		<string>CopyQ</string>
+		<string>Raycast</string>
+		<string>DockDoor</string>
+		<string>LinearMouse</string>
+		<string>Stats</string>
+		<string>Hidden Bar</string>
+		<string>Flameshot</string>
+		<string>Ghostty</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+</dict>
+</plist>

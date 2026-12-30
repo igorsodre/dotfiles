@@ -11,16 +11,24 @@ if command -v ruby >/dev/null; then
 	check "Brewfile is valid Ruby" 'ruby -c "$REPO_DIR/setup/Brewfile" >/dev/null'
 else skip "Brewfile is valid Ruby" ruby; fi
 check "the Brewfile reads only HOMEBREW_ variables, the only ones brew passes on" '! grep -oE "ENV\\[\"[A-Z_]+" "$REPO_DIR/setup/Brewfile" | grep -v "ENV\\[\"HOMEBREW_"'
+WORK_PACKAGES="slack figma zoom drawio openconnect"
 if command -v ruby >/dev/null; then
-	casks() { HOMEBREW_DOTFILES_WORK="$1" ruby -e 'def brew(*) end; def tap(*) end; def cask(name, *) puts name end; load ARGV[0]' "$REPO_DIR/setup/Brewfile"; }
-	check "Slack is in the Brewfile only with --work" '! casks 0 | grep -qx slack && casks 1 | grep -qx slack'
-else skip "Slack is in the Brewfile only with --work" ruby; fi
+	packages() { HOMEBREW_DOTFILES_WORK="$1" ruby -e 'def tap(*) end; def brew(name, *) puts name end; def cask(name, *) puts name end; load ARGV[0]' "$REPO_DIR/setup/Brewfile"; }
+	for package in $WORK_PACKAGES; do
+		check "$package is in the Brewfile only with --work" '! packages 0 | grep -qx "$package" && packages 1 | grep -qx "$package"'
+	done
+else skip "the work apps are in the Brewfile only with --work" ruby; fi
 
-for plist in "$REPO_DIR"/setup/mac/*.plist; do
+for plist in "$REPO_DIR"/setup/mac/*.plist "$REPO_DIR"/setup/mac/defaults/*.plist; do
 	if command -v python3 >/dev/null; then
 		check "${plist##*/} parses" 'python3 -c "import plistlib, sys; plistlib.load(open(sys.argv[1], \"rb\"))" "$plist"'
 	else skip "${plist##*/} parses" python3; fi
 done
+
+check "the settings files have no user folder, email or token" '! grep -rniE "/Users/|/home/|@[a-z]|token" "$REPO_DIR/setup/mac"'
+
+check "Rectangle's welcome window, which resets its shortcuts, is skipped" 'grep -A1 "<key>wasWelcomeDisplayed</key>" "$REPO_DIR/setup/mac/defaults/com.knollsoft.Rectangle.plist" | grep -q "<true/>"'
+check "Ghostty starts at login, because its drop-down shortcut needs it" 'grep -q "<string>Ghostty</string>" "$REPO_DIR/setup/mac/com.dotfiles.login-apps.plist"'
 
 if command -v uvx >/dev/null; then
 	check "linearmouse.json matches its schema" 'uvx -q check-jsonschema --schemafile "$(python3 -c "import json, sys; print(json.load(open(sys.argv[1]))[\"\$schema\"])" "$REPO_DIR/config/linearmouse/linearmouse.json")" "$REPO_DIR/config/linearmouse/linearmouse.json" >/dev/null'

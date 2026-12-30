@@ -68,7 +68,7 @@ start_sudo() {
 		warn "sudo is missing; steps that need root will fail"
 		return 0
 	fi
-	say "Some steps need root. Enter your password once:"
+	say "Some steps need root. Enter your password$([[ "$OS" == darwin ]] && echo " (Homebrew may ask for it again)"):"
 	"$SUDO" -v || return 1
 	local parent=$$
 	(while kill -0 "$parent" 2>/dev/null; do "$SUDO" -n true; sleep 50; done) >/dev/null 2>&1 &
@@ -76,7 +76,7 @@ start_sudo() {
 }
 
 stop_sudo() {
-	[[ -n "${SUDO_KEEPALIVE_PID:-}" ]] && kill "$SUDO_KEEPALIVE_PID" 2>/dev/null
+	[[ -n "${SUDO_KEEPALIVE_PID:-}" ]] && { kill "$SUDO_KEEPALIVE_PID"; wait "$SUDO_KEEPALIVE_PID"; } 2>/dev/null
 	return 0
 }
 

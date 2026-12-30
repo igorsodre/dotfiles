@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>UserKeybind</key>
+	<string>{"keyCode":48,"modifierFlags":1048840}</string>
+	<key>alternateKeybindKey</key>
+	<integer>50</integer>
+	<key>alternateKeybindModifierFlags</key>
+	<integer>524576</integer>
+	<key>instantWindowSwitcher</key>
+	<true/>
+	<key>showActiveAppIndicator</key>
+	<true/>
+</dict>
+</plist>
