@@ -80,7 +80,7 @@ chmod +x "$WORK/stubs"/*
 # mac_run <commands>: runs them with setup.sh's functions loaded, the stubs first on PATH and an empty call log.
 mac_run() {
 	: > "$CALLS"
-	env HOME="$WORK/home" PATH="$WORK/stubs:$PATH" REPO_DIR="$REPO_DIR" WORK="$WORK" DOCKER_DESKTOP_APP="${DOCKER_DESKTOP_APP:-$WORK/none}" bash -c '
+	env -u XDG_STATE_HOME HOME="$WORK/home" PATH="$WORK/stubs:$PATH" REPO_DIR="$REPO_DIR" WORK="$WORK" DOCKER_DESKTOP_APP="${DOCKER_DESKTOP_APP:-$WORK/none}" bash -c '
 		set -e -o pipefail
 		OS=darwin
 		source "$REPO_DIR/setup/lib/core.sh"; source "$REPO_DIR/setup/lib/fonts.sh"; source "$REPO_DIR/setup/steps/mac.sh"
@@ -108,7 +108,7 @@ for domain, data in {
 PY
 
 mac_run 'DRY_RUN=1; step_mac_defaults' > "$WORK/dry"
-check "a dry run writes nothing" '[[ ! -s "$CALLS" ]] && grep -q "dry-run. defaults write com.apple.dock tilesize" "$WORK/dry"'
+check "a dry run writes nothing" '[[ ! -s "$CALLS" ]] && grep -q "dry-run. defaults write com.apple.dock tilesize" "$WORK/dry" && grep -q "dry-run. killall -KILL Dock" "$WORK/dry"'
 
 mac_run step_mac_defaults > "$WORK/first"
 check "the first run writes settings and restarts the Dock" 'grep -q "^write com.apple.dock tilesize" "$CALLS" && grep -q "^killall -KILL Dock" "$CALLS" && ! grep -q failed "$WORK/first"'
@@ -126,7 +126,8 @@ check "the input menu is shown" '[[ "$(value com.apple.TextInputMenu "d[\"visibl
 
 BACKUPS="$WORK/home/.local/state/dotfiles"
 check "the old Dock settings are saved before the first change" 'python3 -I -c "import plistlib, sys; data = plistlib.load(open(sys.argv[1], \"rb\")); sys.exit(data != {\"persistent-apps\": [{\"tile-type\": \"file-tile\"}], \"tilesize\": 64})" "$BACKUPS"/com.apple.dock.backup-*.plist'
-check "without DockDoor the summary says how to get the Dock back" 'mac_run "step_mac_defaults; cat \"\$RUN_DIR/manual\"" | grep -q "DockDoor, which"'
+mac_run 'step_mac_defaults; cat "$RUN_DIR/manual"' > "$WORK/notes"
+check "the summary says when DockDoor or Flameshot is missing" 'grep -q "DockDoor, which" "$WORK/notes" && grep -q "but Flameshot is not installed" "$WORK/notes"'
 check "the saved settings are private" '[[ -z "$(find "$BACKUPS" -name "*.backup-*.plist" -perm -040)" ]]'
 backups_before="$(ls "$BACKUPS")"
 
@@ -178,10 +179,14 @@ PGREP_STATUS=0 mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/
 check "an app that does not quit is kept" 'grep -q "failed=1" "$WORK/install" && grep -q "still running" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist"'
 FAIL_CMD=download mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
 check "when the download fails, the old app stays and nothing is opened" 'grep -q "failed=1" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && [[ ! -s "$CALLS" ]]'
+mv "$WORK/Applications/App.app" "$WORK/Applications/.App.app.old"
+FAIL_CMD=download mac_run "part $INSTALL" > /dev/null
+check "an app left under its temporary name by an interrupted run is put back" 'grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist"'
 mac_run "$INSTALL" > /dev/null
 check "the next run signs the new app, quits the old one and installs the new one" 'grep -q "^osascript -e quit app \"App\"" "$CALLS" && grep -q "^xattr -dr com.apple.quarantine" "$CALLS" && grep -q codesign "$CALLS" && grep -q 17.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && [[ ! -e "$WORK/Applications/.App.app.old" ]]'
+mkdir "$WORK/Applications/.App.app.old"
 mac_run "$INSTALL" > "$WORK/install"
-check "an app with the version only in CFBundleVersion (CopyQ) is not installed again" '[[ ! -s "$CALLS" ]] && grep -q "ok: App 17.0.0" "$WORK/install"'
+check "an app with the version only in CFBundleVersion (CopyQ) is not installed again" '[[ ! -s "$CALLS" && ! -e "$WORK/Applications/.App.app.old" ]] && grep -q "ok: App 17.0.0" "$WORK/install"'
 app_plist "$WORK/Applications/App.app" 17.0.0
 mac_run "$INSTALL" > "$WORK/install"
 check "an app without CFBundleVersion (qBittorrent) is not installed again" '[[ ! -s "$CALLS" ]] && grep -q "ok: App 17.0.0" "$WORK/install"'

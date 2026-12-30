@@ -62,7 +62,7 @@ files are kept.
 | Screenshots of macOS | PNG files in `~/Pictures/Screenshots` |
 | Flameshot | its first settings; it asks where to save, starting in `~/Pictures` |
 | Rectangle | the shortcuts above, no shortcuts for corners and thirds, snap areas, a repeated shortcut does nothing, a double click on a title bar maximizes the window (the macOS action for it is set to None), starts at login, skips its welcome window and its first notice about macOS tiling |
-| DockDoor | the window switcher shortcuts above, shown without delay; a line below the active app in the Dock, seen only if you bring the Dock back |
+| DockDoor | the window switcher shortcuts above, shown without delay; a line next to the active app in the Dock, seen only if you bring the Dock back |
 | Hidden Bar | hides the menu bar icons again after 30 seconds, uses the full bar when expanded, does not open its settings window at start |
 | CopyQ | Option+V, saves what you copy, 1000 items, pastes the chosen item and closes |
 | LinearMouse | the mouse wheel scrolls the other way than the trackpad |
@@ -85,7 +85,8 @@ Then it shows when the pointer touches the left edge. Remove the `autohide-delay
 ### Get the old settings back
 
 Before setup.sh changes the Dock, the shortcuts, the keyboard layouts, Rectangle, DockDoor or Hidden Bar, it saves the
-old settings in `~/.local/state/dotfiles/` and prints the file name. To put them back, for example for the Dock:
+old settings in `~/.local/state/dotfiles/` and prints the file name. Each run that changes something adds a file, so the
+oldest one has the settings from before setup.sh. To put them back, for example for the Dock:
 
 ```bash
 defaults delete com.apple.dock

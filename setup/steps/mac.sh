@@ -94,15 +94,18 @@ quit_app() {
 # Sets DMG_APP_INSTALLED to 1 when it installed or updated the app.
 install_dmg_app() {
 	local name="$1" version="$2" url="$3" sha="$4" app="$APPLICATIONS/$1.app"
+	local installed old="$APPLICATIONS/.$1.app.old"
 	DMG_APP_INSTALLED=0
-	local installed
+	# An interrupted run can leave only the old app, under its temporary name.
+	if [[ ! -e "$app" && -e "$old" ]]; then run mv "$old" "$app" || return 1; fi
 	installed="$(app_version "$app")"
 	if version_at_least "$installed" "$version"; then
 		info "ok: $name $installed"
+		[[ ! -e "$old" ]] || run rm -rf "$old"
 		return 0
 	fi
 	[[ "$DRY_RUN" == 1 ]] && { info "[dry-run] install $name $version from its GitHub release"; return 0; }
-	local dmg="$RUN_DIR/$name.dmg" staged="$RUN_DIR/$name.app" old="$APPLICATIONS/.$name.app.old" mount source copied=1
+	local dmg="$RUN_DIR/$name.dmg" staged="$RUN_DIR/$name.app" mount source copied=1
 	download_checked "$url" "$dmg" "$sha" || return 1
 	mount="$(hdiutil attach -nobrowse -readonly -noautoopen "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')" || true
 	[[ -d "$mount" ]] || { warn "could not open the disk image of $name"; return 1; }
@@ -206,7 +209,7 @@ remove_unnatural_scroll_wheels() {
 	if brew list --cask unnaturalscrollwheels >/dev/null 2>&1; then
 		run brew uninstall --zap --cask unnaturalscrollwheels
 	elif [[ -d /Applications/UnnaturalScrollWheels.app ]]; then
-		osascript -e 'quit app "UnnaturalScrollWheels"' >/dev/null 2>&1 || true
+		run osascript -e 'quit app "UnnaturalScrollWheels"' >/dev/null || true
 		run rm -rf /Applications/UnnaturalScrollWheels.app
 	else
 		info "ok: UnnaturalScrollWheels is not installed"
