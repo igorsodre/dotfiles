@@ -35,6 +35,7 @@ If Homebrew stops because an app already exists in /Applications, move that app 
 | Switch between the windows of the current app | Option+` | DockDoor |
 | Clipboard history | Option+V | CopyQ |
 | Screenshot | Cmd+F9 (not tested yet; the setting says `Ctrl+F9`, and Qt apps call Cmd "Ctrl" on a Mac) | Flameshot |
+| New terminal window | Ctrl+Option+T, set by hand | Shortcuts, Ghostty |
 | Raycast | Cmd+F1, set by hand | Raycast |
 | Spotlight | Ctrl+F11 | macOS |
 
@@ -163,6 +164,16 @@ reported not to work on the macOS 27.4 beta. Thaw (`brew install --cask thaw`) i
 ### 6. VS Code
 
 Turn off Settings Sync: Command Palette > "Settings Sync: Turn Off". See `vscode/README.md`.
+
+### 7. Shortcut for a new terminal window
+
+Not tested on a Mac yet. It should also work while Ghostty is closed.
+
+1. Open the Shortcuts app and create a shortcut named "New terminal".
+2. Add the "New Terminal" action of Ghostty and leave Location set to Window. If the action is not in the list, open Ghostty
+   once and look again.
+3. Open the details of the shortcut, click "Add Keyboard Shortcut" and press Ctrl+Option+T.
+4. Press Ctrl+Option+T. If Ghostty asks whether the shortcut may control it, allow it.
 
 ## Docker
 
