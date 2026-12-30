@@ -1,5 +1,10 @@
 # Shell functions, loaded by .zshrc on Linux and macOS.
 
+# An alias with the name of a function makes `name() {` a parse error that stops this file, and hides a `function name {`.
+unalias _confirm invert_horizontal_video find docker-clean docker-nuke docker-ps docker-stop gateway-ip git-hide git-unhide git-hidden \
+	clean-build-dirs install-ranked-mirrors update-mirrors update-mirrors-eos update-all-mirrors \
+	apt-wait-for-locks doupgrade kvm-nested init-localstack supercode 2>/dev/null
+
 _confirm() {
 	local reply
 	read -r "reply?$1 [y/N] "
@@ -212,7 +217,6 @@ init-localstack() {
 
 # Edits root-owned files in VS Code: VS Code edits a copy as you, and sudo writes it back (new files are owned by root).
 # The full path is passed because sudo looks the editor up in secure_path, not in your PATH.
-unalias supercode 2>/dev/null
 function supercode {
 	(( $# )) || { print -u2 "usage: supercode <file>..."; return 1 }
 	(( $+commands[code] )) || { print -u2 "VS Code's code command is not on PATH"; return 1 }

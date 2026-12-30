@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks zsh/functions.zsh and .zshrc in a temporary home, with stub docker and ip commands.
+# Checks zsh/functions.zsh and .zshrc in a temporary home, with stub docker, ip and route commands.
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -27,6 +27,7 @@ cat > "$STUBS/ip" <<'SH'
 #!/bin/sh
 echo "default via 192.168.15.1 dev enp5s0 proto dhcp metric 100"
 SH
+printf '#!/bin/sh\nprintf "  gateway: 192.168.15.1\\n"\n' > "$STUBS/route"
 chmod +x "$STUBS"/*
 export CALLS="$WORK/calls"
 
@@ -66,6 +67,8 @@ else
 	check "update-mirrors refuses options off Ubuntu" 'zrun "update-mirrors --dry-run" 2>/dev/null; [[ $? == 2 ]]'
 fi
 check "functions.zsh loads with old update-mirrors aliases defined" '[[ "$(zrun "alias update-mirrors=x install-ranked-mirrors=y update-mirrors-eos=z; source $REPO_DIR/zsh/functions.zsh 2>&1; (( \$+functions[doupgrade] && \$+functions[update-mirrors] )) && print loaded")" == loaded ]]'
+FUNCTION_NAMES="$(sed -nE 's/^function ([A-Za-z_][A-Za-z0-9_-]*) *\{.*/\1/p; s/^([A-Za-z_][A-Za-z0-9_-]*)\(\).*/\1/p' "$REPO_DIR/zsh/functions.zsh")"
+check "every function loads when an alias has its name" '[[ $(wc -w <<<"$FUNCTION_NAMES") -gt 20 && -z "$(env FUNCTION_NAMES="$FUNCTION_NAMES" zsh -f -c "for name in \${=FUNCTION_NAMES}; do alias \$name=\"echo a b\"; done; source \"$REPO_DIR/zsh/functions.zsh\"; for name in \${=FUNCTION_NAMES}; do [[ \$(whence -w \$name) == *function ]] || echo \$name; done" 2>&1)" ]]'
 
 git -C "$WORK/tree" init -q && git -C "$WORK/tree" add keep/other.txt && git -C "$WORK/tree" -c user.name=t -c user.email=t@t commit -qm init
 check "git-hide hides a tracked file" 'zrun "git-hide keep/other.txt" && echo x >> "$WORK/tree/keep/other.txt" && [[ -z "$(git -C "$WORK/tree" status --porcelain keep)" && "$(zrun git-hidden)" == keep/other.txt ]]'

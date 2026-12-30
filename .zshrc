@@ -69,8 +69,6 @@ if (( $+commands[ng] )); then
   unset _ng_completion
 fi
 
-# Aliases from an older .zshrc would hide these functions, or be expanded inside them, when .zshrc is sourced again.
-unalias update-mirrors update-mirrors-eos update-all-mirrors 2>/dev/null
 source "$DOTFILES/zsh/functions.zsh"
 
 # ls with icons and colours (lsd), folders first
