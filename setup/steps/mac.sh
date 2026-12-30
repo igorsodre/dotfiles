@@ -52,7 +52,7 @@ step_mac_apps() {
 	part launch_agent com.dotfiles.capslock-escape
 	part remove_old_copyq_job
 	part launch_agent com.dotfiles.login-apps
-	note_manual "In System Settings > Privacy & Security > System & App Protection Override (called Accessibility or \"Device Control and Data Access\" before macOS 27.3), add CopyQ, LinearMouse, Rectangle, Raycast, DockDoor, Hidden Bar and Ghostty. Under Screen Recording, add DockDoor and Flameshot (docs/mac-setup.md). Ghostty needs it only for Ctrl+Cmd+T, and the commands you run in Ghostty can probably use it too."
+	note_manual "In System Settings > Privacy & Security > System & App Protection Override (called Accessibility or \"Device Control and Data Access\" before macOS 27.3), add CopyQ, LinearMouse, Rectangle, Raycast, DockDoor and Hidden Bar. Under Screen Recording, add DockDoor and Flameshot (docs/mac-setup.md)."
 	note_manual "Set Raycast's shortcut to Command+F1 (docs/mac-setup.md)."
 	note_manual "If a keyboard still sends Caps Lock, set it to Escape in System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys (docs/mac-setup.md)."
 	note_manual "Allow LinearMouse and Ghostty to access the Documents folder when macOS asks: their settings are files in this repo (docs/mac-setup.md)."

@@ -17,7 +17,6 @@
 		<string>Stats</string>
 		<string>Hidden Bar</string>
 		<string>Flameshot</string>
-		<string>Ghostty</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>

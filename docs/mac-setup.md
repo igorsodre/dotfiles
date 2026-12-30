@@ -34,7 +34,6 @@ If Homebrew stops because an app already exists in /Applications, move that app 
 | Switch windows, also minimized ones | Cmd+Tab | DockDoor |
 | Switch between the windows of the current app | Option+` | DockDoor |
 | Clipboard history | Option+V | CopyQ |
-| New terminal window | Ctrl+Cmd+T, while Ghostty runs | Ghostty |
 | Screenshot | Cmd+F9 (not tested yet; the setting says `Ctrl+F9`, and Qt apps call Cmd "Ctrl" on a Mac) | Flameshot |
 | Raycast | Cmd+F1, set by hand | Raycast |
 | Spotlight | Ctrl+F11 | macOS |
@@ -120,11 +119,9 @@ On earlier versions this list is called Accessibility or "Device Control and Dat
    /Applications.
 3. Click "Override System Protections", confirm, and enter your password. This lets the app control the whole Mac. The other
    choice, "Choose Apps", limits it to the apps you pick, and then Rectangle moves only the windows of those apps.
-4. Do steps 2 and 3 for CopyQ, LinearMouse, Rectangle, Raycast, DockDoor, Hidden Bar and Ghostty. If an app is not offered,
+4. Do steps 2 and 3 for CopyQ, LinearMouse, Rectangle, Raycast, DockDoor and Hidden Bar. If an app is not offered,
    look for it under Privacy & Security > Accessibility. Flameshot should need only step 5 (not tested yet).
-   The commands you run in Ghostty, such as install scripts and coding agents, can probably use its permission too (not
-   tested). Ghostty needs it only for Ctrl+Cmd+T. To do without, skip Ghostty here and remove the `global:` line from
-   `config/ghostty/config.ghostty`.
+   Do not add Ghostty: it does not need this, and the commands you run in it can probably use its permission (not tested).
 5. Go back and open Screen Recording (its full name can be "Screen & System Audio Recording"). Turn on DockDoor and
    Flameshot. macOS may ask to quit and reopen the app.
 6. If UnnaturalScrollWheels is in the list of step 1, remove it.
@@ -150,7 +147,7 @@ This loads the keyboard layouts, key repeat and dark mode. Then check:
 - **Keyboard layouts**: System Settings > Keyboard > Text Input > Edit. If "Brazilian - ABNT2" or
   "U.S. International - PC" is missing, click +, choose the language, then the layout. Switch layouts with the input menu
   in the menu bar.
-- **Login apps**: CopyQ, Raycast, DockDoor, LinearMouse, Stats, Hidden Bar, Flameshot and Ghostty start through
+- **Login apps**: CopyQ, Raycast, DockDoor, LinearMouse, Stats, Hidden Bar and Flameshot start through
   `~/Library/LaunchAgents/com.dotfiles.login-apps.plist`, and Rectangle starts itself. Turn "Launch at login" off in the
   first group, in case an earlier setup turned it on. If one does not start, look for it in System Settings > General > Login Items & Extensions.
 - **Caps Lock**: if a keyboard still sends Caps Lock after a minute, open System Settings > Keyboard >
@@ -184,7 +181,6 @@ docker run --rm hello-world
 - Press each shortcut in the table above.
 - Press Caps Lock in a text field: no capitals.
 - Scroll with a mouse wheel and with the trackpad: they move in opposite directions.
-- Press Ctrl+Cmd+T in another app: a new terminal window opens in front. After Cmd+Q, open Ghostty again before you use it.
 - Open Ghostty: it uses FiraCode Nerd Font, the MonaLisa colours and the background picture.
 - Move the pointer to the left edge: the Dock does not show.
 - Run `./setup.sh` again: the mac-apps and mac-defaults steps print no `defaults write` line, and mac-defaults prints `ok: all defaults already set`.

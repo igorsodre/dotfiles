@@ -28,7 +28,6 @@ done
 check "the settings files have no user folder, email or token" '! grep -rniE "/Users/|/home/|@[a-z]|token" "$REPO_DIR/setup/mac"'
 
 check "Rectangle's welcome window, which resets its shortcuts, is skipped" 'grep -A1 "<key>wasWelcomeDisplayed</key>" "$REPO_DIR/setup/mac/defaults/com.knollsoft.Rectangle.plist" | grep -q "<true/>"'
-check "Ghostty starts at login, because its new window shortcut needs it" 'grep -q "<string>Ghostty</string>" "$REPO_DIR/setup/mac/com.dotfiles.login-apps.plist"'
 
 if command -v uvx >/dev/null; then
 	check "linearmouse.json matches its schema" 'uvx -q check-jsonschema --schemafile "$(python3 -c "import json, sys; print(json.load(open(sys.argv[1]))[\"\$schema\"])" "$REPO_DIR/config/linearmouse/linearmouse.json")" "$REPO_DIR/config/linearmouse/linearmouse.json" >/dev/null'
