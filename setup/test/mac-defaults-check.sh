@@ -53,24 +53,35 @@ cat > "$WORK/stubs/brew" <<'SH'
 #!/bin/sh
 [ "$1" = --prefix ] && { echo "$WORK/prefix"; exit 0; }
 echo "brew $*" >> "$CALLS"
+[ "$1 $2" = "services list" ] && printf 'Name Status User File\n%s\n' "$BREW_SERVICE"
+exit 0
 SH
 printf '#!/bin/sh\necho "launchctl $*" >> "$CALLS"\n[ "$FAIL_CMD" != "$1" ]\n' > "$WORK/stubs/launchctl"
 printf '#!/bin/sh\necho "pgrep $*" >> "$CALLS"\nexit ${PGREP_STATUS:-0}\n' > "$WORK/stubs/pgrep"
-# The fake disk image holds $WORK/image/App.app.
+# The fake disk image is mounted at $WORK/Volumes/image and holds App.app.
 cat > "$WORK/stubs/hdiutil" <<'SH'
 #!/bin/sh
 echo "hdiutil $1" >> "$CALLS"
+[ "$1" = attach ] && [ "$FAIL_CMD" = hdiutil ] && exit 1
 [ "$1" = detach ] || printf '/dev/disk9\tApple_HFS\t%s\n' "$WORK/Volumes/image"
 SH
 printf '#!/bin/sh\n[ "$FAIL_CMD" = ditto ] && exit 1\ncp -R "$1" "$2"\n' > "$WORK/stubs/ditto"
 printf '#!/bin/sh\necho "codesign" >> "$CALLS"\n[ "$FAIL_CMD" != codesign ]\n' > "$WORK/stubs/codesign"
+cat > "$WORK/stubs/mv" <<'SH'
+#!/bin/sh
+case "$FAIL_CMD:$1:$2" in
+	mv:*.app.old:* | mv:*:*.app.old) ;;
+	mv:*:"$WORK/Applications/"*) mkdir -p "$2/half-copied"; exit 1 ;;
+esac
+exec /bin/mv "$@"
+SH
 chmod +x "$WORK/stubs"/*
 
 # mac_run <commands>: runs them with setup.sh's functions loaded, the stubs first on PATH and an empty call log.
 mac_run() {
 	: > "$CALLS"
 	env HOME="$WORK/home" PATH="$WORK/stubs:$PATH" REPO_DIR="$REPO_DIR" WORK="$WORK" DOCKER_DESKTOP_APP="${DOCKER_DESKTOP_APP:-$WORK/none}" bash -c '
-		set -e
+		set -e -o pipefail
 		OS=darwin
 		source "$REPO_DIR/setup/lib/core.sh"; source "$REPO_DIR/setup/lib/fonts.sh"; source "$REPO_DIR/setup/steps/mac.sh"
 		ACTIVATE_SETTINGS="$WORK/stubs/activateSettings" APPLICATIONS="$WORK/Applications"
@@ -113,32 +124,40 @@ check "dark mode does not switch automatically" '[[ "$(value NSGlobalDomain "d[\
 check "macOS leaves a double click on a title bar to Rectangle" '[[ "$(value NSGlobalDomain "d[\"AppleActionOnDoubleClick\"]")" == None ]]'
 check "the input menu is shown" '[[ "$(value com.apple.TextInputMenu "d[\"visible\"]")" == True ]]'
 
+BACKUPS="$WORK/home/.local/state/dotfiles"
+check "the old Dock settings are saved before the first change" 'python3 -I -c "import plistlib, sys; data = plistlib.load(open(sys.argv[1], \"rb\")); sys.exit(data != {\"persistent-apps\": [{\"tile-type\": \"file-tile\"}], \"tilesize\": 64})" "$BACKUPS"/com.apple.dock.backup-*.plist'
+check "without DockDoor the summary says how to get the Dock back" 'mac_run "step_mac_defaults; cat \"\$RUN_DIR/manual\"" | grep -q "DockDoor, which"'
+check "the saved settings are private" '[[ -z "$(find "$BACKUPS" -name "*.backup-*.plist" -perm -040)" ]]'
+backups_before="$(ls "$BACKUPS")"
+
 mac_run step_mac_defaults > "$WORK/second"
+check "a second run saves no settings" '[[ "$(ls "$BACKUPS")" == "$backups_before" ]]'
 check "a second run changes nothing" '[[ ! -s "$CALLS" ]] && grep -q "ok: all defaults already set" "$WORK/second"'
 
 DEFAULTS_BROKEN=1 mac_run 'apply_defaults com.apple.symbolichotkeys' > "$WORK/broken"
 check "settings that cannot be read are an error, and nothing is written" '[[ ! -s "$CALLS" ]] && grep -q "could not apply the settings" "$WORK/broken"'
 
 mac_run 'app_settings com.knollsoft.Rectangle Rectangle' > /dev/null
-check "a running app is restarted when its settings changed" 'grep -qx "pkill -x Rectangle" "$CALLS" && grep -qx "open -g -a Rectangle" "$CALLS"'
+check "a running app is restarted when its settings changed" 'grep -qx "pkill -U $(id -u) -x Rectangle" "$CALLS" && grep -qx "open -g -a Rectangle" "$CALLS"'
 mac_run 'app_settings com.knollsoft.Rectangle Rectangle' > /dev/null
 check "an app is left alone when its settings are the same" '[[ ! -s "$CALLS" ]]'
 
 rm "$STORE/com.apple.dock.plist" "$STORE/com.apple.symbolichotkeys.plist"
-FAIL_KEY=autohide mac_run 'run_step mac-defaults; echo "${STEP_RESULTS[*]}"' > "$WORK/partial"
+FAIL_KEY=autohide mac_run 'set +e; run_step mac-defaults; echo "${STEP_RESULTS[*]}"' > "$WORK/partial"
 check "a failed setting in a file does not stop the others, and the step fails" 'grep -q "^write com.apple.dock tilesize" "$CALLS" && grep -q "^write com.apple.symbolichotkeys" "$CALLS" && grep -q "^killall" "$CALLS" && grep -q "FAILED mac-defaults" "$WORK/partial"'
-FAIL_KEY=autohide mac_run 'run_step mac-defaults; echo "${STEP_RESULTS[*]}"' > "$WORK/partial"
+FAIL_KEY=autohide mac_run 'set +e; run_step mac-defaults; echo "${STEP_RESULTS[*]}"' > "$WORK/partial"
 check "a run where the only change fails does not say that all is set" '[[ ! -s "$CALLS" ]] && ! grep -q "already set" "$WORK/partial"'
 rm "$STORE/NSGlobalDomain.plist" "$STORE/com.apple.finder.plist" "$STORE/com.apple.dock.plist"
-FAIL_KEY=AppleInterfaceStyle mac_run 'run_step mac-defaults; echo "${STEP_RESULTS[*]}"' > "$WORK/partial"
+FAIL_KEY=AppleInterfaceStyle mac_run 'set +e; run_step mac-defaults; echo "${STEP_RESULTS[*]}"' > "$WORK/partial"
 check "a failed setting in the script does not stop the others, and the step fails" 'grep -q "^write com.apple.finder ShowPathbar" "$CALLS" && grep -q "^write com.apple.dock tilesize" "$CALLS" && grep -q "could not write NSGlobalDomain AppleInterfaceStyle" "$WORK/partial" && grep -q "FAILED mac-defaults" "$WORK/partial"'
 rm "$STORE/com.knollsoft.Rectangle.plist"
 FAIL_KEY=launchOnLogin mac_run 'part app_settings com.knollsoft.Rectangle Rectangle; echo "failed=${failed:-0}"' > "$WORK/partial"
-check "an app with one failed setting is restarted, and the step fails" 'grep -q "^pkill -x Rectangle" "$CALLS" && grep -q "failed=1" "$WORK/partial"'
+check "an app with one failed setting is restarted, and the step fails" 'grep -q "^pkill -U [0-9]* -x Rectangle" "$CALLS" && grep -q "failed=1" "$WORK/partial"'
 
 mac_run open_rectangle > /dev/null
 check "Rectangle is not opened again while it runs" '! grep -q "^open" "$CALLS"'
 PGREP_STATUS=1 mac_run open_rectangle > /dev/null
+check "only this user's apps count as running" 'grep -q "^pgrep -U $(id -u) " "$CALLS"'
 check "Rectangle is opened when it does not run" 'grep -q "^open -g -a Rectangle" "$CALLS"'
 
 # app_plist <app> <short version> [bundle version]
@@ -148,19 +167,33 @@ plistlib.dump(keys, open(sys.argv[1] + "/Contents/Info.plist", "wb"))' "$@"; }
 INSTALL='install_dmg_app App 17.0.0 url sha'
 app_plist "$WORK/Volumes/image/App.app" 17.0 17.0.0
 app_plist "$WORK/Applications/App.app" 16.0 16.0.0
-for command in ditto codesign; do
+export PGREP_STATUS=1
+for command in ditto codesign mv; do
 	FAIL_CMD=$command mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
-	check "when $command fails, the old app stays and the disk image is ejected" 'grep -q "failed=1" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && grep -q "hdiutil detach" "$CALLS"'
+	check "when $command fails, the old app stays and the disk image is ejected" 'grep -q "failed=1" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && grep -q "hdiutil detach" "$CALLS" && [[ ! -e "$WORK/Applications/App.app/half-copied" ]]'
 done
+FAIL_CMD=hdiutil mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
+check "a disk image that does not open is reported" 'grep -q "failed=1" "$WORK/install" && grep -q "could not open the disk image" "$WORK/install"'
+PGREP_STATUS=0 mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
+check "an app that does not quit is kept" 'grep -q "failed=1" "$WORK/install" && grep -q "still running" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist"'
 FAIL_CMD=download mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
 check "when the download fails, the old app stays and nothing is opened" 'grep -q "failed=1" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && [[ ! -s "$CALLS" ]]'
 mac_run "$INSTALL" > /dev/null
-check "the next run signs and installs the new app" 'grep -q codesign "$CALLS" && grep -q 17.0.0 "$WORK/Applications/App.app/Contents/Info.plist"'
+check "the next run signs the new app, quits the old one and installs the new one" 'grep -q "^osascript -e quit app \"App\"" "$CALLS" && grep -q "^xattr -dr com.apple.quarantine" "$CALLS" && grep -q codesign "$CALLS" && grep -q 17.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && [[ ! -e "$WORK/Applications/.App.app.old" ]]'
 mac_run "$INSTALL" > "$WORK/install"
 check "an app with the version only in CFBundleVersion (CopyQ) is not installed again" '[[ ! -s "$CALLS" ]] && grep -q "ok: App 17.0.0" "$WORK/install"'
 app_plist "$WORK/Applications/App.app" 17.0.0
 mac_run "$INSTALL" > "$WORK/install"
 check "an app without CFBundleVersion (qBittorrent) is not installed again" '[[ ! -s "$CALLS" ]] && grep -q "ok: App 17.0.0" "$WORK/install"'
+app_plist "$WORK/Applications/App.app" 17.0 17.0.1
+mac_run "$INSTALL" > "$WORK/install"
+check "a newer app is kept" '[[ ! -s "$CALLS" ]] && grep -q "ok: App 17.0.1" "$WORK/install"'
+app_plist "$WORK/Applications/App.app" 9.10.0 4000
+mac_run "$INSTALL" > "$WORK/install"
+check "a build number does not count as a version" 'grep -q 17.0.0 "$WORK/Applications/App.app/Contents/Info.plist"'
+newer() { mac_run "version_at_least '$1' '$2' && echo yes || echo no"; }
+check "versions are compared as numbers" '[[ "$(newer 17.0 17.0.0) $(newer 5.10.0 5.9.0) $(newer 5.9.0 5.10.0) $(newer 17.0.0-beta 16.0.0) $(newer "" 1.0)" == "yes yes no yes no" ]]'
+unset PGREP_STATUS
 
 app_plist "$WORK/Applications/CopyQ.app" 17.0 17.0.0
 mac_run install_copyq > /dev/null
@@ -168,24 +201,34 @@ check "a missing copyq command is linked without a new install" '[[ "$(readlink 
 
 mac_run 'launch_agent com.dotfiles.login-apps; launch_agent com.dotfiles.capslock-escape; : > "$CALLS"; launch_agent com.dotfiles.login-apps; launch_agent com.dotfiles.capslock-escape' > /dev/null
 check "login apps that do not run are opened again on a rerun" 'grep -q "^launchctl kickstart gui/[0-9]*/com.dotfiles.login-apps" "$CALLS" && ! grep -q "kickstart.*capslock" "$CALLS"'
+mac_run "PGREP_STATUS=1 python3 -I -c 'import plistlib, subprocess, sys; subprocess.run(plistlib.load(open(sys.argv[1], \"rb\"))[\"ProgramArguments\"])' '$REPO_DIR/setup/mac/com.dotfiles.login-apps.plist'" > /dev/null
+check "the login job opens each app by path, unless this user runs it" 'grep -qx "pgrep -U $(id -u) -xiq Hidden Bar" "$CALLS" && grep -qx "open -g /Applications/Hidden Bar.app" "$CALLS" && ! grep -q "^open -g -a" "$CALLS"'
+rm "$WORK/home/Library/LaunchAgents/com.dotfiles.login-apps.plist"
+FAIL_CMD=bootstrap mac_run 'failed=0; part launch_agent com.dotfiles.login-apps; echo failed=$failed' > "$WORK/job"
+check "a login job that does not load is a failure" 'grep -q "could not load com.dotfiles.login-apps" "$WORK/job" && grep -q "failed=1" "$WORK/job"'
 
 OLD_COPYQ_JOB="$WORK/home/Library/LaunchAgents/com.dotfiles.copyq.plist"
 mac_run 'failed=0; part remove_old_copyq_job; echo failed=$failed' > "$WORK/job"
 check "without the old CopyQ job there is nothing to remove" '[[ ! -s "$CALLS" ]] && grep -q "failed=0" "$WORK/job"'
 : > "$OLD_COPYQ_JOB"
-mac_run 'DRY_RUN=1; remove_old_copyq_job' > /dev/null
-check "a dry run keeps the old CopyQ job" '[[ ! -s "$CALLS" && -e "$OLD_COPYQ_JOB" ]]'
-# The other parts are replaced, because they use the real copyq and /Applications.
-mac_run 'for name in install_copyq configure_copyq install_flameshot install_qbittorrent link_file remove_unnatural_scroll_wheels put_file colima_docker app_settings open_rectangle launch_agent; do
+mac_run 'DRY_RUN=1; remove_old_copyq_job' > "$WORK/job"
+check "a dry run prints the commands and keeps the old CopyQ job" 'grep -q "dry-run. launchctl bootout" "$WORK/job" && grep -q "dry-run. rm -f" "$WORK/job" && [[ ! -s "$CALLS" && -e "$OLD_COPYQ_JOB" ]]'
+# Only the removal is tested here, and configure_copyq would run the real copyq.
+OTHER_PARTS_REPLACED='for name in install_copyq configure_copyq install_flameshot install_qbittorrent link_file remove_unnatural_scroll_wheels colima_docker app_settings open_rectangle; do
 	eval "$name() { :; }"
-done; step_mac_apps' > /dev/null
+done; put_file() { cat > /dev/null; }'
+mac_run "$OTHER_PARTS_REPLACED; step_mac_apps" > /dev/null
 check "the mac-apps step unloads and deletes the old CopyQ job" 'grep -qx "launchctl bootout gui/[0-9]*/com.dotfiles.copyq" "$CALLS" && [[ ! -e "$OLD_COPYQ_JOB" ]]'
+rm -f "$WORK/home/Library/LaunchAgents/com.dotfiles.login-apps.plist"
+check "the mac-apps step fails when a login job does not load" '! FAIL_CMD=bootstrap mac_run "$OTHER_PARTS_REPLACED; step_mac_apps" > /dev/null'
 : > "$OLD_COPYQ_JOB"
 FAIL_CMD=bootout mac_run 'failed=0; part remove_old_copyq_job; echo failed=$failed' > "$WORK/job"
 check "an old CopyQ job that is not loaded is deleted too" 'grep -q "failed=0" "$WORK/job" && [[ ! -e "$OLD_COPYQ_JOB" ]]'
 
 DOCKER_DESKTOP_APP="$WORK/Docker.app" mac_run colima_docker > "$WORK/docker"
-check "Docker Desktop is left alone" '[[ ! -s "$CALLS" && ! -e "$WORK/home/.docker" ]] && grep -q "Docker Desktop is installed" "$WORK/docker"'
+check "Docker Desktop is left alone" '[[ "$(cat "$CALLS")" == "brew services list" && ! -e "$WORK/home/.docker" ]] && grep -q "Docker Desktop is installed" "$WORK/docker"'
+DOCKER_DESKTOP_APP="$WORK/Docker.app" BREW_SERVICE="colima started me file" mac_run 'colima_docker; cat "$RUN_DIR/manual"' > "$WORK/docker"
+check "Colima running next to Docker Desktop is reported" 'grep -q "brew services stop colima" "$WORK/docker" && [[ "$(cat "$CALLS")" == "brew services list" ]]'
 mac_run colima_docker > /dev/null
 check "Colima is started without Docker Desktop" 'grep -qx "brew services restart colima" "$CALLS"'
 

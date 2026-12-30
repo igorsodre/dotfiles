@@ -61,8 +61,8 @@ files are kept.
 | Finder | list view, folders first, hidden files, all extensions, no warning when an extension changes, path bar and status bar, new windows open the home folder, search looks in the current folder, no warning when emptying the Trash, Trash items deleted after 30 days, no `.DS_Store` files on network and USB disks |
 | Screenshots of macOS | PNG files in `~/Pictures/Screenshots` |
 | Flameshot | its first settings; it asks where to save, starting in `~/Pictures` |
-| Rectangle | the shortcuts above, Ctrl+Option+B and N for its Todo mode, no shortcuts for corners and thirds, snap areas, a repeated shortcut does nothing, a double click on a title bar maximizes the window (the macOS action for it is set to None), starts at login, skips its welcome window and its first notice about macOS tiling |
-| DockDoor | the window switcher shortcuts above, shown without delay, with a mark on the active app |
+| Rectangle | the shortcuts above, no shortcuts for corners and thirds, snap areas, a repeated shortcut does nothing, a double click on a title bar maximizes the window (the macOS action for it is set to None), starts at login, skips its welcome window and its first notice about macOS tiling |
+| DockDoor | the window switcher shortcuts above, shown without delay; a line below the active app in the Dock, seen only if you bring the Dock back |
 | Hidden Bar | hides the menu bar icons again after 30 seconds, uses the full bar when expanded, does not open its settings window at start |
 | CopyQ | Option+V, saves what you copy, 1000 items, pastes the chosen item and closes |
 | LinearMouse | the mouse wheel scrolls the other way than the trackpad |
@@ -81,6 +81,21 @@ defaults delete com.apple.dock autohide-delay && killall Dock
 
 Then it shows when the pointer touches the left edge. Remove the `autohide-delay` lines from
 `setup/mac/defaults/com.apple.dock.plist` too, or the next run hides it again.
+
+### Get the old settings back
+
+Before setup.sh changes the Dock, the shortcuts, the keyboard layouts, Rectangle, DockDoor or Hidden Bar, it saves the
+old settings in `~/.local/state/dotfiles/` and prints the file name. To put them back, for example for the Dock:
+
+```bash
+defaults delete com.apple.dock
+defaults import com.apple.dock ~/.local/state/dotfiles/com.apple.dock.backup-<time>.plist
+killall -KILL Dock
+```
+
+The next `./setup.sh` run changes them again, unless you also change the file in `setup/mac/defaults/`. These commands have
+not been tested on a Mac. The other macOS settings are not saved. Old LinearMouse and Ghostty files are kept next to the
+new ones as `<file>.backup-<time>`.
 
 ## By hand
 
@@ -103,6 +118,9 @@ On earlier versions this list is called Accessibility or "Device Control and Dat
    choice, "Choose Apps", limits it to the apps you pick, and then Rectangle moves only the windows of those apps.
 4. Do steps 2 and 3 for CopyQ, LinearMouse, Rectangle, Raycast, DockDoor, Hidden Bar and Ghostty. If an app is not offered,
    look for it under Privacy & Security > Accessibility. Flameshot should need only step 5 (not tested yet).
+   The commands you run in Ghostty, such as install scripts and coding agents, can probably use its permission too (not
+   tested). Ghostty needs it only for Ctrl+Cmd+T. To do without, skip Ghostty here and remove the `global:` line from
+   `config/ghostty/config.ghostty`.
 5. Go back and open Screen Recording (its full name can be "Screen & System Audio Recording"). Turn on DockDoor and
    Flameshot. macOS may ask to quit and reopen the app.
 6. If UnnaturalScrollWheels is in the list of step 1, remove it.
@@ -129,8 +147,8 @@ This loads the keyboard layouts, key repeat and dark mode. Then check:
   "U.S. International - PC" is missing, click +, choose the language, then the layout. Switch layouts with the input menu
   in the menu bar.
 - **Login apps**: CopyQ, Raycast, DockDoor, LinearMouse, Stats, Hidden Bar, Flameshot and Ghostty start through
-  `~/Library/LaunchAgents/com.dotfiles.login-apps.plist`, and Rectangle starts itself. Leave "Launch at login" off in the
-  first group. If one does not start, look for it in System Settings > General > Login Items & Extensions.
+  `~/Library/LaunchAgents/com.dotfiles.login-apps.plist`, and Rectangle starts itself. Turn "Launch at login" off in the
+  first group, in case an earlier setup turned it on. If one does not start, look for it in System Settings > General > Login Items & Extensions.
 - **Caps Lock**: if a keyboard still sends Caps Lock after a minute, open System Settings > Keyboard >
   Keyboard Shortcuts > Modifier Keys, choose the keyboard at the top, and set "Caps Lock key" to "Escape".
 - **Natural scrolling**: keep System Settings > Trackpad > Scroll & Zoom > "Natural scrolling" on.

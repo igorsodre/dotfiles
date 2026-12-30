@@ -2,13 +2,15 @@
 """Writes the settings in <domain>.plist files with `defaults`, only where they differ.
 
 Usage: apply-defaults.py [--dry-run] <domain>.plist...
-Exit status: 0 nothing to change, 10 changed (or would change with --dry-run), 1 error,
-11 when some settings changed and others failed.
+The settings from before the first change go to ~/.local/state/dotfiles/<domain>.backup-<time>.plist.
+Exit status: 0 nothing to change, 10 changed (or would change with --dry-run),
+11 when some settings changed and others could not be written, 1 any other error.
 """
 import os
 import plistlib
 import subprocess
 import sys
+import time
 
 MERGED_DICTS = {("com.apple.symbolichotkeys", "AppleSymbolicHotKeys")}
 EXTENDED_LISTS = {("com.apple.HIToolbox", "AppleEnabledInputSources")}
@@ -35,18 +37,30 @@ def xml_fragment(value):
     return text[text.index('<plist version="1.0">') + len('<plist version="1.0">'):text.rindex("</plist>")].strip()
 
 
+def back_up(domain, settings):
+    state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    path = os.path.join(state, "dotfiles", f"{domain}.backup-{time.strftime('%Y%m%d-%H%M%S')}.plist")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as handle:
+        plistlib.dump(settings, handle)
+    print(f"  old settings of {domain} saved in {path}")
+
+
 def apply_file(path, dry_run):
     domain = os.path.basename(path)[:-len(".plist")]
     with open(path, "rb") as handle:
         wanted = plistlib.load(handle)
     current = read_domain(domain)
-    changed = failed = False
+    changed = failed = backed_up = False
     for key, value in wanted.items():
         target = target_value(domain, key, value, current.get(key))
         if key in current and current[key] == target:
             continue
         print(f"  {'[dry-run]' if dry_run else '+'} defaults write {domain} {key}")
         if not dry_run:
+            if current and not backed_up:
+                back_up(domain, current)
+                backed_up = True
             if subprocess.run(["defaults", "write", domain, key, xml_fragment(target)]).returncode != 0:
                 print(f"  ! could not write {domain} {key}", file=sys.stderr)
                 failed = True

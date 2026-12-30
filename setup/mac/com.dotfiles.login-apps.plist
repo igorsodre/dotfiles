@@ -8,7 +8,7 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>for app in "$@"; do pgrep -xiq "$app" || open -g -a "$app"; done</string>
+		<string>for app in "$@"; do pgrep -U "$(id -u)" -xiq "$app" || open -g "/Applications/$app.app" || open -g -a "$app"; done</string>
 		<string>login-apps</string>
 		<string>CopyQ</string>
 		<string>Raycast</string>

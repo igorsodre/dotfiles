@@ -15,7 +15,7 @@ ACTIVATE_SETTINGS=/System/Library/PrivateFrameworks/SystemAdministration.framewo
 
 step_homebrew() {
 	if has brew; then info "ok: $(brew --version | head -n 1)"; return 0; fi
-	run curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o "$RUN_DIR/homebrew-install.sh"
+	download https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh "$RUN_DIR/homebrew-install.sh"
 	run env NONINTERACTIVE=1 /bin/bash "$RUN_DIR/homebrew-install.sh"
 	load_brew_env
 	has brew || [[ "$DRY_RUN" == 1 ]]
@@ -49,23 +49,45 @@ step_mac_apps() {
 	part app_settings com.ethanbills.DockDoor DockDoor
 	part app_settings com.dwarvesv.minimalbar "Hidden Bar"
 	open_rectangle
-	launch_agent com.dotfiles.capslock-escape
+	part launch_agent com.dotfiles.capslock-escape
 	part remove_old_copyq_job
-	launch_agent com.dotfiles.login-apps
-	note_manual "In System Settings > Privacy & Security > System & App Protection Override (called Accessibility or \"Device Control and Data Access\" before macOS 27.3), add CopyQ, LinearMouse, Rectangle, Raycast, DockDoor, Hidden Bar and Ghostty. Under Screen Recording, add DockDoor and Flameshot (docs/mac-setup.md)."
+	part launch_agent com.dotfiles.login-apps
+	note_manual "In System Settings > Privacy & Security > System & App Protection Override (called Accessibility or \"Device Control and Data Access\" before macOS 27.3), add CopyQ, LinearMouse, Rectangle, Raycast, DockDoor, Hidden Bar and Ghostty. Under Screen Recording, add DockDoor and Flameshot (docs/mac-setup.md). Ghostty needs it only for Ctrl+Cmd+T, and the commands you run in Ghostty can probably use it too."
 	note_manual "Set Raycast's shortcut to Command+F1 (docs/mac-setup.md)."
 	note_manual "If a keyboard still sends Caps Lock, set it to Escape in System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys (docs/mac-setup.md)."
 	note_manual "Allow LinearMouse and Ghostty to access the Documents folder when macOS asks: their settings are files in this repo (docs/mac-setup.md)."
 	return $failed
 }
 
-# has_app_version <app> <version>: CopyQ has the full version only in CFBundleVersion, qBittorrent only in CFBundleShortVersionString.
-has_app_version() {
-	local key
-	for key in CFBundleVersion CFBundleShortVersionString; do
-		[[ "$(defaults read "$1/Contents/Info" "$key" 2>/dev/null)" == "$2" ]] && return 0
+# app_version <app>: CopyQ has the full version only in CFBundleVersion, qBittorrent only in CFBundleShortVersionString.
+app_version() {
+	local short build
+	short="$(defaults read "$1/Contents/Info" CFBundleShortVersionString 2>/dev/null)" || true
+	build="$(defaults read "$1/Contents/Info" CFBundleVersion 2>/dev/null)" || true
+	if [[ "$build" == "$short"* ]]; then echo "$build"; else echo "$short"; fi
+}
+
+# version_at_least <version> <wanted>: compares dotted numbers field by field, without a suffix such as rc1.
+version_at_least() {
+	awk -v have="$1" -v want="$2" 'BEGIN {
+		sub(/[^0-9.].*/, "", have)
+		if (have !~ /[0-9]/) exit 1
+		count = split(have, h, "."); wanted = split(want, w, ".")
+		if (wanted > count) count = wanted
+		for (i = 1; i <= count; i++) if (h[i] + 0 != w[i] + 0) exit (h[i] + 0 < w[i] + 0)
+	}'
+}
+
+# Another user who is logged in can run the same apps.
+app_runs() { pgrep -U "$(id -u)" -xiq "$1"; }
+
+quit_app() {
+	local tries=0
+	osascript -e "quit app \"$1\"" >/dev/null 2>&1 || true
+	while app_runs "$1"; do
+		((++tries <= 20)) || return 1
+		sleep 0.5
 	done
-	return 1
 }
 
 # install_dmg_app <name> <version> <url> <sha256>: puts the app of a disk image in $APPLICATIONS/<name>.app.
@@ -73,14 +95,16 @@ has_app_version() {
 install_dmg_app() {
 	local name="$1" version="$2" url="$3" sha="$4" app="$APPLICATIONS/$1.app"
 	DMG_APP_INSTALLED=0
-	if has_app_version "$app" "$version"; then
-		info "ok: $name $version"
+	local installed
+	installed="$(app_version "$app")"
+	if version_at_least "$installed" "$version"; then
+		info "ok: $name $installed"
 		return 0
 	fi
 	[[ "$DRY_RUN" == 1 ]] && { info "[dry-run] install $name $version from its GitHub release"; return 0; }
-	local dmg="$RUN_DIR/$name.dmg" staged="$RUN_DIR/$name.app" mount source copied=1
+	local dmg="$RUN_DIR/$name.dmg" staged="$RUN_DIR/$name.app" old="$APPLICATIONS/.$name.app.old" mount source copied=1
 	download_checked "$url" "$dmg" "$sha" || return 1
-	mount="$(hdiutil attach -nobrowse -readonly -noautoopen "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')"
+	mount="$(hdiutil attach -nobrowse -readonly -noautoopen "$dmg" | awk -F'\t' '/\/Volumes\//{print $NF}')" || true
 	[[ -d "$mount" ]] || { warn "could not open the disk image of $name"; return 1; }
 	source="$(find "$mount" -maxdepth 1 -name '*.app' -print -quit)"
 	[[ -d "$source" ]] || { warn "there is no app in the disk image of $name"; hdiutil detach "$mount" -quiet; return 1; }
@@ -91,9 +115,17 @@ install_dmg_app() {
 	run xattr -dr com.apple.quarantine "$staged" 2>/dev/null || true
 	run codesign --force --deep --sign - "$staged" || { warn "could not sign $name"; return 1; }
 	# The old app is replaced only now, so a failure above leaves it in place and the next run tries again.
-	osascript -e "quit app \"$name\"" >/dev/null 2>&1 || true
-	run rm -rf "$app" || return 1
-	run mv "$staged" "$app" || return 1
+	quit_app "$name" || { warn "$name is still running. Quit it and run setup.sh again."; return 1; }
+	if [[ -e "$app" ]]; then
+		run rm -rf "$old" || return 1
+		run mv "$app" "$old" || return 1
+	fi
+	if ! run mv "$staged" "$app"; then
+		warn "could not move $name to $APPLICATIONS"
+		if [[ -e "$old" ]]; then run rm -rf "$app" && run mv "$old" "$app"; fi
+		return 1
+	fi
+	run rm -rf "$old" || warn "could not delete $old"
 	DMG_APP_INSTALLED=1
 }
 
@@ -144,15 +176,15 @@ apply_defaults() {
 app_settings() {
 	local status=0
 	apply_defaults "$1" || status=1
-	[[ $DEFAULTS_CHANGED == 1 ]] && pgrep -xq "$2" || return $status
-	run pkill -x "$2"
+	[[ $DEFAULTS_CHANGED == 1 ]] && app_runs "$2" || return $status
+	run pkill -U "$(id -u)" -x "$2"
 	[[ "$DRY_RUN" == 1 ]] || sleep 1
 	run open -g -a "$2" || status=1
 	return $status
 }
 
 # Rectangle adds itself to the login items when it starts with launchOnLogin set. Opening it while it runs shows its settings window.
-open_rectangle() { pgrep -xq Rectangle || run open -g -a Rectangle || warn "could not open Rectangle"; }
+open_rectangle() { app_runs Rectangle || run open -g -a Rectangle || warn "could not open Rectangle"; }
 
 # Option+V shows CopyQ's window, through its "Show/hide main window" global command.
 configure_copyq() {
@@ -187,13 +219,16 @@ remove_unnatural_scroll_wheels() {
 # Homebrew's docker CLI finds the compose and buildx plugins through cliPluginsExtraDirs.
 colima_docker() {
 	if [[ -d "${DOCKER_DESKTOP_APP:-/Applications/Docker.app}" ]]; then
-		info "Docker Desktop is installed, so Colima is not started and Docker's settings stay as they are"
+		info "Docker Desktop is installed, so setup.sh does not start Colima or change Docker's settings"
+		if has brew && brew services list 2>/dev/null | grep -q '^colima .*started'; then
+			note_manual "Colima starts at login next to Docker Desktop. To use only Docker Desktop, run: brew services stop colima && docker context use desktop-linux"
+		fi
 		return 0
 	fi
 	has colima || return 0
 	local plugins
 	plugins="$(brew --prefix)/lib/docker/cli-plugins"
-	run python3 - "$HOME/.docker/config.json" "$plugins" <<'PY'
+	run python3 -I - "$HOME/.docker/config.json" "$plugins" <<'PY'
 import json, os, sys
 path, plugins = sys.argv[1:3]
 config = {}
@@ -220,7 +255,7 @@ launch_agent() {
 	if launchctl print "$domain/$label" >/dev/null 2>&1; then
 		if [[ $changed == 0 ]]; then
 			info "ok: $label is loaded"
-			# Opens the login apps that this run installed or updated.
+			# Opens the login apps that are not running, such as one this run updated.
 			[[ "$label" != com.dotfiles.login-apps ]] || run launchctl kickstart "$domain/$label" || warn "could not start $label"
 			return 0
 		fi
@@ -229,14 +264,14 @@ launch_agent() {
 		local tries=0
 		while [[ "$DRY_RUN" != 1 && $tries -lt 10 ]] && launchctl print "$domain/$label" >/dev/null 2>&1; do sleep 0.5; tries=$((tries + 1)); done
 	fi
-	run launchctl bootstrap "$domain" "$target" || warn "could not load $label"
+	run launchctl bootstrap "$domain" "$target" || { warn "could not load $label"; return 1; }
 }
 
 # com.dotfiles.login-apps opens CopyQ, so a Mac with the older CopyQ-only job would open it from two jobs.
 remove_old_copyq_job() {
 	local label=com.dotfiles.copyq plist="$HOME/Library/LaunchAgents/com.dotfiles.copyq.plist"
 	[[ -e "$plist" ]] || return 0
-	run launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+	run launchctl bootout "gui/$(id -u)/$label" || true
 	run rm -f "$plist"
 }
 
@@ -292,12 +327,14 @@ step_mac_defaults() {
 	dset com.apple.screencapture location-screenshot -string "$HOME/Pictures/Screenshots"
 	dset com.apple.screencapture type -string png
 	part system_plists
+	[[ "$DRY_RUN" == 1 || -d "$APPLICATIONS/DockDoor.app" ]] || note_manual "setup.sh hides the Dock, but DockDoor, which brings back minimized windows, is not installed. Run ./setup.sh again, or bring back the Dock (docs/mac-setup.md)."
+	[[ "$DRY_RUN" == 1 || -d "$APPLICATIONS/Flameshot.app" ]] || note_manual "setup.sh turns off the macOS screenshot shortcuts, but Flameshot is not installed. Run ./setup.sh again, or turn them on in System Settings > Keyboard > Keyboard Shortcuts."
 	[[ $DSET_FAILED == 0 ]] || failed=1
 	if [[ "$CHANGED_DEFAULTS" == 1 || -e "$RUN_DIR/plists-changed" ]]; then
-		run killall Finder SystemUIServer >/dev/null 2>&1 || true
+		run killall Finder SystemUIServer || true
 		# On a normal quit the Dock saves its old icons over the new settings.
-		run killall -KILL Dock >/dev/null 2>&1 || true
-		note_relogin "keyboard shortcuts, keyboard layouts, key repeat, dark mode and desktop settings"
+		run killall -KILL Dock || true
+		note_relogin "keyboard layouts, key repeat, dark mode and desktop settings"
 	elif [[ $failed == 0 ]]; then
 		info "ok: all defaults already set"
 	fi
