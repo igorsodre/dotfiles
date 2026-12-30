@@ -94,14 +94,14 @@ quit_app() {
 # Sets DMG_APP_INSTALLED to 1 when it installed or updated the app.
 install_dmg_app() {
 	local name="$1" version="$2" url="$3" sha="$4" app="$APPLICATIONS/$1.app"
-	local installed old="$APPLICATIONS/.$1.app.old"
+	local installed old="$APPLICATIONS/.$1.app.old" new="$APPLICATIONS/.$1.app.new"
 	DMG_APP_INSTALLED=0
 	# An interrupted run can leave only the old app, under its temporary name.
 	if [[ ! -e "$app" && -e "$old" ]]; then run mv "$old" "$app" || return 1; fi
 	installed="$(app_version "$app")"
 	if version_at_least "$installed" "$version"; then
 		info "ok: $name $installed"
-		[[ ! -e "$old" ]] || run rm -rf "$old"
+		[[ ! -e "$old" ]] || run rm -rf "$old" || warn "could not delete $old"
 		return 0
 	fi
 	[[ "$DRY_RUN" == 1 ]] && { info "[dry-run] install $name $version from its GitHub release"; return 0; }
@@ -117,15 +117,19 @@ install_dmg_app() {
 	# These apps are not notarized, so the quarantine flag is removed and the app is signed locally.
 	run xattr -dr com.apple.quarantine "$staged" 2>/dev/null || true
 	run codesign --force --deep --sign - "$staged" || { warn "could not sign $name"; return 1; }
+	# This move can be a copy to another disk. The moves below are renames, so $app is never half copied.
+	run rm -rf "$new" || return 1
+	run mv "$staged" "$new" || { warn "could not move $name to $APPLICATIONS"; run rm -rf "$new"; return 1; }
 	# The old app is replaced only now, so a failure above leaves it in place and the next run tries again.
-	quit_app "$name" || { warn "$name is still running. Quit it and run setup.sh again."; return 1; }
+	quit_app "$name" || { warn "$name is still running. Quit it and run setup.sh again."; run rm -rf "$new"; return 1; }
 	if [[ -e "$app" ]]; then
 		run rm -rf "$old" || return 1
 		run mv "$app" "$old" || return 1
 	fi
-	if ! run mv "$staged" "$app"; then
-		warn "could not move $name to $APPLICATIONS"
-		if [[ -e "$old" ]]; then run rm -rf "$app" && run mv "$old" "$app"; fi
+	if ! run mv "$new" "$app"; then
+		warn "could not move $name into place"
+		[[ ! -e "$old" ]] || run mv "$old" "$app"
+		run rm -rf "$new"
 		return 1
 	fi
 	run rm -rf "$old" || warn "could not delete $old"
@@ -208,9 +212,9 @@ configure_copyq() {
 remove_unnatural_scroll_wheels() {
 	if brew list --cask unnaturalscrollwheels >/dev/null 2>&1; then
 		run brew uninstall --zap --cask unnaturalscrollwheels
-	elif [[ -d /Applications/UnnaturalScrollWheels.app ]]; then
+	elif [[ -d "$APPLICATIONS/UnnaturalScrollWheels.app" ]]; then
 		run osascript -e 'quit app "UnnaturalScrollWheels"' >/dev/null || true
-		run rm -rf /Applications/UnnaturalScrollWheels.app
+		run rm -rf "$APPLICATIONS/UnnaturalScrollWheels.app"
 	else
 		info "ok: UnnaturalScrollWheels is not installed"
 		return 0

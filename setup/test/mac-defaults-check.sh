@@ -70,11 +70,12 @@ printf '#!/bin/sh\necho "codesign" >> "$CALLS"\n[ "$FAIL_CMD" != codesign ]\n' >
 cat > "$WORK/stubs/mv" <<'SH'
 #!/bin/sh
 case "$FAIL_CMD:$1:$2" in
-	mv:*.app.old:* | mv:*:*.app.old) ;;
-	mv:*:"$WORK/Applications/"*) mkdir -p "$2/half-copied"; exit 1 ;;
+	mv:*:*.app.new) mkdir -p "$2/half-copied"; exit 1 ;;
+	rename:*.app.new:*) exit 1 ;;
 esac
 exec /bin/mv "$@"
 SH
+printf '#!/bin/sh\ncase "$FAIL_CMD:$*" in rm:*.app.old) exit 1 ;; esac\nexec /bin/rm "$@"\n' > "$WORK/stubs/rm"
 chmod +x "$WORK/stubs"/*
 
 # mac_run <commands>: runs them with setup.sh's functions loaded, the stubs first on PATH and an empty call log.
@@ -169,9 +170,9 @@ INSTALL='install_dmg_app App 17.0.0 url sha'
 app_plist "$WORK/Volumes/image/App.app" 17.0 17.0.0
 app_plist "$WORK/Applications/App.app" 16.0 16.0.0
 export PGREP_STATUS=1
-for command in ditto codesign mv; do
+for command in ditto codesign mv rename; do
 	FAIL_CMD=$command mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
-	check "when $command fails, the old app stays and the disk image is ejected" 'grep -q "failed=1" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && grep -q "hdiutil detach" "$CALLS" && [[ ! -e "$WORK/Applications/App.app/half-copied" ]]'
+	check "when $command fails, the old app stays and the disk image is ejected" 'grep -q "failed=1" "$WORK/install" && grep -q 16.0.0 "$WORK/Applications/App.app/Contents/Info.plist" && grep -q "hdiutil detach" "$CALLS" && [[ "$(ls -A "$WORK/Applications")" == App.app ]]'
 done
 FAIL_CMD=hdiutil mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
 check "a disk image that does not open is reported" 'grep -q "failed=1" "$WORK/install" && grep -q "could not open the disk image" "$WORK/install"'
@@ -187,6 +188,10 @@ check "the next run signs the new app, quits the old one and installs the new on
 mkdir "$WORK/Applications/.App.app.old"
 mac_run "$INSTALL" > "$WORK/install"
 check "an app with the version only in CFBundleVersion (CopyQ) is not installed again" '[[ ! -s "$CALLS" && ! -e "$WORK/Applications/.App.app.old" ]] && grep -q "ok: App 17.0.0" "$WORK/install"'
+mkdir "$WORK/Applications/.App.app.old"
+FAIL_CMD="rm" mac_run "failed=0; part $INSTALL; echo failed=\$failed" > "$WORK/install"
+check "an old copy that cannot be deleted is only a warning" 'grep -q "could not delete" "$WORK/install" && grep -q "failed=0" "$WORK/install"'
+rmdir "$WORK/Applications/.App.app.old"
 app_plist "$WORK/Applications/App.app" 17.0.0
 mac_run "$INSTALL" > "$WORK/install"
 check "an app without CFBundleVersion (qBittorrent) is not installed again" '[[ ! -s "$CALLS" ]] && grep -q "ok: App 17.0.0" "$WORK/install"'
@@ -199,6 +204,12 @@ check "a build number does not count as a version" 'grep -q 17.0.0 "$WORK/Applic
 newer() { mac_run "version_at_least '$1' '$2' && echo yes || echo no"; }
 check "versions are compared as numbers" '[[ "$(newer 17.0 17.0.0) $(newer 5.10.0 5.9.0) $(newer 5.9.0 5.10.0) $(newer 17.0.0-beta 16.0.0) $(newer "" 1.0)" == "yes yes no yes no" ]]'
 unset PGREP_STATUS
+
+mkdir "$WORK/Applications/UnnaturalScrollWheels.app"
+mac_run 'brew() { return 1; }; DRY_RUN=1; remove_unnatural_scroll_wheels' > "$WORK/wheels"
+check "a dry run does not quit or remove UnnaturalScrollWheels" '[[ ! -s "$CALLS" && -d "$WORK/Applications/UnnaturalScrollWheels.app" ]] && grep -q "dry-run. osascript" "$WORK/wheels"'
+mac_run 'brew() { return 1; }; remove_unnatural_scroll_wheels' > /dev/null
+check "UnnaturalScrollWheels is quit and removed" 'grep -q "^osascript" "$CALLS" && [[ ! -e "$WORK/Applications/UnnaturalScrollWheels.app" ]]'
 
 app_plist "$WORK/Applications/CopyQ.app" 17.0 17.0.0
 mac_run install_copyq > /dev/null
