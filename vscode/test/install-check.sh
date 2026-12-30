@@ -276,6 +276,15 @@ check "it reports treesitter parsers that were not built" 'said "parsers were no
 bob_nvim_prints "$PINNED_NVIM"
 CURL_MODE=good INSTALL_SH="$INSTALL_COPY" run_distro bob-current ubuntu debian
 check "it does not run bob use when the version matches" '! called "^bob use"'
+SETTINGS_COPY="$(dirname "$INSTALL_COPY")/settings.json"
+NVIM_PATH_ENTRY="\"vscode-neovim.neovimExecutablePaths.linux\": \"$FAKE_HOME/.local/share/bob/nvim-bin/nvim\""
+other_settings() { grep -v '"vscode-neovim.neovimExecutablePaths.linux"' "$1"; }
+check "setting Neovim's path changes only its own line of settings.json" 'grep -qF "$NVIM_PATH_ENTRY" "$SETTINGS_COPY" && diff <(other_settings "$VSCODE_DIR/settings.json") <(other_settings "$SETTINGS_COPY")'
+without_path="$(other_settings "$VSCODE_DIR/settings.json")"
+printf '%s\n' "$without_path" > "$SETTINGS_COPY"
+CURL_MODE=good INSTALL_SH="$INSTALL_COPY" run_distro nvim-path-added ubuntu debian
+with_path="$(printf '%s,\n\t%s\n}' "$(sed '$d' <<<"$without_path")" "$NVIM_PATH_ENTRY")"
+check "a missing Neovim path is added at the end of settings.json, and the rest keeps its formatting" '[[ "$(cat "$SETTINGS_COPY")" == "$with_path" ]]'
 mkdir -p "$FAKE_HOME/.local/share/nvim/site/parser"
 touch "$FAKE_HOME/.local/share/nvim/site/parser/lua.so"
 CURL_MODE=good INSTALL_SH="$INSTALL_COPY" run_distro parsers-ok ubuntu debian

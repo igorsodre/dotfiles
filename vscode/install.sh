@@ -101,6 +101,14 @@ install_vscode_files() {
 	link_into_place "$VSCODE_DIR/keybindings.json" "$USER_DIR/keybindings.json" "$backup"
 }
 
+# tell_first_open <app>: macOS stops a downloaded app, and its commands, until someone answers its question once.
+# The 0x40 bit of the quarantine flags is set after that.
+tell_first_open() {
+	local flags
+	[[ "$OS" == darwin ]] && flags="$(xattr -p com.apple.quarantine "$1" 2>/dev/null)" || return 0
+	(( 0x${flags%%;*} & 0x40 )) || info "macOS asks whether to open $(basename "$1" .app). Click Open; this step waits until you do."
+}
+
 install_extensions() {
 	echo "VS Code extensions"
 	if ! command -v "$CODE_BIN" >/dev/null 2>&1; then
@@ -113,6 +121,7 @@ install_extensions() {
 		ids+=("$id")
 		args+=(--install-extension "$id")
 	done < "$VSCODE_DIR/extensions.txt"
+	tell_first_open "/Applications/Visual Studio Code.app"
 	if (( ${#ids[@]} )); then
 		if "$CODE_BIN" "${args[@]}" >/dev/null 2>&1; then
 			info "ok: ${#ids[@]} extensions from extensions.txt"
@@ -135,14 +144,22 @@ install_extensions() {
 # This edits the repo file; commit the change so the other machine keeps its own value.
 set_nvim_path_setting() {
 	python3 -I - "$VSCODE_DIR/settings.json" "vscode-neovim.neovimExecutablePaths.$OS" "$BOB_NVIM" <<'PY' || problem "Could not set vscode-neovim.neovimExecutablePaths.$OS in $VSCODE_DIR/settings.json (is it valid JSON without comments?). Set it to $BOB_NVIM in VS Code's settings."
-import json, sys
+import json, re, sys
 path, key, value = sys.argv[1:4]
 with open(path, encoding="utf-8") as handle:
-    settings = json.load(handle)
+    text = handle.read()
+settings = json.loads(text)
 if settings.get(key) != value:
-    settings[key] = value
+    entry = json.dumps(key) + ": " + json.dumps(value, ensure_ascii=False)
+    if key in settings:
+        text = re.sub(re.escape(json.dumps(key)) + r'\s*:\s*"(?:[^"\\]|\\.)*"', lambda match: entry, text, count=1)
+    else:
+        text = re.sub(r"\s*}\s*$", lambda match: ("," if settings else "") + "\n\t" + entry + "\n}\n", text)
+    # The rest of the file keeps its formatting.
+    if json.loads(text) != {**settings, key: value}:
+        sys.exit(1)
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(json.dumps(settings, indent="\t", ensure_ascii=False) + "\n")
+        handle.write(text)
     print(f"  set {key} = {value} in {path} (commit this change)")
 PY
 }
@@ -678,6 +695,7 @@ Manual steps (once per machine)
 STEPS
 	if [[ "$OS" == darwin ]]; then
 		cat <<'STEPS'
+  setup.sh does steps 2 and 3 for you.
   2. Caps Lock as Escape: System Settings > Keyboard > Keyboard Shortcuts > Modifier Keys.
      Pick each keyboard in the "Select keyboard" list (built-in and the Brazilian one) and set Caps Lock to Escape.
   3. Key repeat for hjkl in VS Code:
