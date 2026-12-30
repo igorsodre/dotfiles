@@ -50,6 +50,7 @@ step_mac_apps() {
 	part app_settings com.dwarvesv.minimalbar "Hidden Bar"
 	open_rectangle
 	launch_agent com.dotfiles.capslock-escape
+	part remove_old_copyq_job
 	launch_agent com.dotfiles.login-apps
 	note_manual "In System Settings > Privacy & Security > System & App Protection Override (called Accessibility or \"Device Control and Data Access\" before macOS 27.3), add CopyQ, LinearMouse, Rectangle, Raycast, DockDoor, Hidden Bar and Ghostty. Under Screen Recording, add DockDoor and Flameshot (docs/mac-setup.md)."
 	note_manual "Set Raycast's shortcut to Command+F1 (docs/mac-setup.md)."
@@ -229,6 +230,14 @@ launch_agent() {
 		while [[ "$DRY_RUN" != 1 && $tries -lt 10 ]] && launchctl print "$domain/$label" >/dev/null 2>&1; do sleep 0.5; tries=$((tries + 1)); done
 	fi
 	run launchctl bootstrap "$domain" "$target" || warn "could not load $label"
+}
+
+# com.dotfiles.login-apps opens CopyQ, so a Mac with the older CopyQ-only job would open it from two jobs.
+remove_old_copyq_job() {
+	local label=com.dotfiles.copyq plist="$HOME/Library/LaunchAgents/com.dotfiles.copyq.plist"
+	[[ -e "$plist" ]] || return 0
+	run launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+	run rm -f "$plist"
 }
 
 # dset <domain> <key> <type> <value>: writes a default when it differs. A failed write sets DSET_FAILED and does not stop the step.

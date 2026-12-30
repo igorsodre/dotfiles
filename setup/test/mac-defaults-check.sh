@@ -45,7 +45,7 @@ elif verb == "write":
     with open(path, "wb") as handle:
         plistlib.dump(data, handle)
 PY
-for name in killall activateSettings brew colima pgrep pkill open launchctl osascript xattr sleep; do
+for name in killall activateSettings brew colima pgrep pkill open osascript xattr sleep; do
 	printf '#!/bin/sh\necho "%s $*" >> "$CALLS"\n' "$name" > "$WORK/stubs/$name"
 done
 
@@ -54,6 +54,7 @@ cat > "$WORK/stubs/brew" <<'SH'
 [ "$1" = --prefix ] && { echo "$WORK/prefix"; exit 0; }
 echo "brew $*" >> "$CALLS"
 SH
+printf '#!/bin/sh\necho "launchctl $*" >> "$CALLS"\n[ "$FAIL_CMD" != "$1" ]\n' > "$WORK/stubs/launchctl"
 printf '#!/bin/sh\necho "pgrep $*" >> "$CALLS"\nexit ${PGREP_STATUS:-0}\n' > "$WORK/stubs/pgrep"
 # The fake disk image holds $WORK/image/App.app.
 cat > "$WORK/stubs/hdiutil" <<'SH'
@@ -167,6 +168,21 @@ check "a missing copyq command is linked without a new install" '[[ "$(readlink 
 
 mac_run 'launch_agent com.dotfiles.login-apps; launch_agent com.dotfiles.capslock-escape; : > "$CALLS"; launch_agent com.dotfiles.login-apps; launch_agent com.dotfiles.capslock-escape' > /dev/null
 check "login apps that do not run are opened again on a rerun" 'grep -q "^launchctl kickstart gui/[0-9]*/com.dotfiles.login-apps" "$CALLS" && ! grep -q "kickstart.*capslock" "$CALLS"'
+
+OLD_COPYQ_JOB="$WORK/home/Library/LaunchAgents/com.dotfiles.copyq.plist"
+mac_run 'failed=0; part remove_old_copyq_job; echo failed=$failed' > "$WORK/job"
+check "without the old CopyQ job there is nothing to remove" '[[ ! -s "$CALLS" ]] && grep -q "failed=0" "$WORK/job"'
+: > "$OLD_COPYQ_JOB"
+mac_run 'DRY_RUN=1; remove_old_copyq_job' > /dev/null
+check "a dry run keeps the old CopyQ job" '[[ ! -s "$CALLS" && -e "$OLD_COPYQ_JOB" ]]'
+# The other parts are replaced, because they use the real copyq and /Applications.
+mac_run 'for name in install_copyq configure_copyq install_flameshot install_qbittorrent link_file remove_unnatural_scroll_wheels put_file colima_docker app_settings open_rectangle launch_agent; do
+	eval "$name() { :; }"
+done; step_mac_apps' > /dev/null
+check "the mac-apps step unloads and deletes the old CopyQ job" 'grep -qx "launchctl bootout gui/[0-9]*/com.dotfiles.copyq" "$CALLS" && [[ ! -e "$OLD_COPYQ_JOB" ]]'
+: > "$OLD_COPYQ_JOB"
+FAIL_CMD=bootout mac_run 'failed=0; part remove_old_copyq_job; echo failed=$failed' > "$WORK/job"
+check "an old CopyQ job that is not loaded is deleted too" 'grep -q "failed=0" "$WORK/job" && [[ ! -e "$OLD_COPYQ_JOB" ]]'
 
 DOCKER_DESKTOP_APP="$WORK/Docker.app" mac_run colima_docker > "$WORK/docker"
 check "Docker Desktop is left alone" '[[ ! -s "$CALLS" && ! -e "$WORK/home/.docker" ]] && grep -q "Docker Desktop is installed" "$WORK/docker"'
