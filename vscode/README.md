@@ -76,6 +76,8 @@ macOS checks are in the QA list.
    - **Turn off Settings Sync**: Command Palette > "Settings Sync: Turn Off". The repo owns
      the settings now. A change you make in the VS Code UI is written to the repo file, because it
      is a link. Commit it like any other change.
+   - `setup.sh` already does the next two, except Caps Lock on desktops other than KDE. Do them by hand if you ran only
+     `install.sh`.
    - **Caps Lock as Escape** (system wide):
      - KDE: System Settings > Keyboard > Key Bindings > "Caps Lock behavior" > "Make Caps Lock an
        additional Esc". Or `kwriteconfig6 --file kxkbrc --group Layout --key Options caps:escape`,

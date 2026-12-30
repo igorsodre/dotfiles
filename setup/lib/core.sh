@@ -76,7 +76,7 @@ start_sudo() {
 }
 
 stop_sudo() {
-	[[ -n "${SUDO_KEEPALIVE_PID:-}" ]] && { kill "$SUDO_KEEPALIVE_PID"; wait "$SUDO_KEEPALIVE_PID"; } 2>/dev/null
+	[[ -n "${SUDO_KEEPALIVE_PID:-}" ]] && { kill -KILL "$SUDO_KEEPALIVE_PID"; wait "$SUDO_KEEPALIVE_PID"; } 2>/dev/null
 	return 0
 }
 

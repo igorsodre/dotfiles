@@ -143,7 +143,7 @@ install_extensions() {
 # A VS Code started from the Dock or a desktop menu does not see bob's PATH entry, so the path goes into settings.json.
 # This edits the repo file; commit the change so the other machine keeps its own value.
 set_nvim_path_setting() {
-	python3 -I - "$VSCODE_DIR/settings.json" "vscode-neovim.neovimExecutablePaths.$OS" "$BOB_NVIM" <<'PY' || problem "Could not set vscode-neovim.neovimExecutablePaths.$OS in $VSCODE_DIR/settings.json (is it valid JSON without comments?). Set it to $BOB_NVIM in VS Code's settings."
+	python3 -I - "$VSCODE_DIR/settings.json" "vscode-neovim.neovimExecutablePaths.$OS" "$BOB_NVIM" <<'PY' || problem "Could not set vscode-neovim.neovimExecutablePaths.$OS in $VSCODE_DIR/settings.json (is it valid JSON without comments, with this key at most once and a text value?). Set it to $BOB_NVIM in VS Code's settings."
 import json, re, sys
 path, key, value = sys.argv[1:4]
 with open(path, encoding="utf-8") as handle:
